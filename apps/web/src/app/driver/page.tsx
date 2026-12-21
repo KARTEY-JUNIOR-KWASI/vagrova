@@ -178,13 +178,66 @@ export default function DriverAppPage() {
   const [driverPhotoUrl, setDriverPhotoUrl] = useState<string | null>(null);
   const [photoUploading, setPhotoUploading] = useState(false);
   const [driverVerificationStatus, setDriverVerificationStatus] = useState<string>('PENDING');
+  const [pendingOfflineCount, setPendingOfflineCount] = useState(0);
+
+  const OFFLINE_QUEUE_KEY = 'vagrova_driver_offline_queue';
+
+  const enqueueOfflineAction = (item: {
+    type: 'ADVANCE_STEP' | 'AVAILABILITY';
+    jobId?: string;
+    nextStatus?: string;
+    truckId?: string;
+    availability?: Availability;
+    queuedAt: string;
+  }) => {
+    if (typeof window === 'undefined') return;
+    try {
+      const raw = localStorage.getItem(OFFLINE_QUEUE_KEY);
+      const queue = raw ? JSON.parse(raw) : [];
+      queue.push(item);
+      localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
+      setPendingOfflineCount(queue.length);
+    } catch {}
+  };
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('vagrova_driver_photo');
-      if (saved) setDriverPhotoUrl(saved);
-    }
-  }, []);
+    if (typeof window === 'undefined') return;
+    const saved = localStorage.getItem('vagrova_driver_photo');
+    if (saved) setDriverPhotoUrl(saved);
+
+    const flushQueue = async () => {
+      try {
+        const raw = localStorage.getItem(OFFLINE_QUEUE_KEY);
+        const queue: any[] = raw ? JSON.parse(raw) : [];
+        setPendingOfflineCount(queue.length);
+        if (!authToken || queue.length === 0 || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+          return;
+        }
+        const remaining: any[] = [];
+        for (const item of queue) {
+          try {
+            if (item.type === 'ADVANCE_STEP' && item.jobId && item.nextStatus) {
+              await vagrovaApi.advanceTripStep(authToken, item.jobId, { nextStatus: item.nextStatus });
+            } else if (item.type === 'AVAILABILITY' && item.truckId && item.availability) {
+              await vagrovaApi.updateTruckAvailability(authToken, item.truckId, item.availability);
+            }
+          } catch {
+            remaining.push(item);
+          }
+        }
+        localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(remaining));
+        setPendingOfflineCount(remaining.length);
+      } catch {}
+    };
+
+    flushQueue();
+    window.addEventListener('online', flushQueue);
+    const syncTimer = setInterval(flushQueue, 20000);
+    return () => {
+      window.removeEventListener('online', flushQueue);
+      clearInterval(syncTimer);
+    };
+  }, [authToken]);
 
   useEffect(() => {
     if (!authToken) return;
@@ -334,7 +387,12 @@ export default function DriverAppPage() {
           nextStatus: next.next.toUpperCase(),
         });
       } catch {
-        // Fallback to local state if API is offline
+        enqueueOfflineAction({
+          type: 'ADVANCE_STEP',
+          jobId: activeJobId,
+          nextStatus: next.next.toUpperCase(),
+          queuedAt: new Date().toISOString(),
+        });
       }
     }
     setActivePhase(next.next);
@@ -349,7 +407,12 @@ export default function DriverAppPage() {
       try {
         await vagrovaApi.updateTruckAvailability(authToken, truckId, nextStatus);
       } catch {
-        // Keep optimistic UI status
+        enqueueOfflineAction({
+          type: 'AVAILABILITY',
+          truckId,
+          availability: nextStatus,
+          queuedAt: new Date().toISOString(),
+        });
       }
     }
   };
@@ -2037,6 +2100,22 @@ export default function DriverAppPage() {
                 padding: 18,
               }}
             >
+              {pendingOfflineCount > 0 && (
+                <div
+                  style={{
+                    backgroundColor: 'rgba(255, 198, 0, 0.16)',
+                    border: '1px solid rgba(255, 198, 0, 0.45)',
+                    color: colors.safetyAmber,
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    padding: '6px 10px',
+                    borderRadius: 8,
+                    marginBottom: 10,
+                  }}
+                >
+                  Weak network: {pendingOfflineCount} status update{pendingOfflineCount === 1 ? '' : 's'} queued and will auto-sync.
+                </div>
+              )}
               {NEXT_STEP_ACTION[activePhase] ? (
                 <>
                   <div style={{ fontSize: 12, color: '#B8BDC2', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>

@@ -75,6 +75,23 @@ export class DispatchController {
     return this.dispatchService.assignEquipmentAndOperator(user.id, user.role, jobId, body);
   }
 
+  @Post('admin/jobs/:id/reassign-breakdown')
+  @Roles(
+    UserRole.DISPATCHER,
+    UserRole.ADMIN,
+    UserRole.SUPER_ADMIN,
+    UserRole.OPERATIONS_MANAGER,
+    UserRole.FLEET_MANAGER,
+  )
+  @HttpCode(HttpStatus.OK)
+  async reassignAfterBreakdown(
+    @CurrentUser() user: User,
+    @Param('id') jobId: string,
+    @Body() body: { reason: string; markTruckMaintenance?: boolean },
+  ) {
+    return this.dispatchService.reassignAfterBreakdown(user.id, jobId, body);
+  }
+
   @Get('driver/assignments')
   @Roles(UserRole.DRIVER, UserRole.OWNER, UserRole.ADMIN, UserRole.SUPER_ADMIN)
   async getDriverAssignments(@CurrentUser() user: User) {
@@ -95,7 +112,7 @@ export class DispatchController {
     @Param('id') jobId: string,
     @Body() body: { status: RentalStatus; loggedHours?: number; operatorNotes?: string },
   ) {
-    return this.dispatchService.updateRentalProgress(user.id, jobId, body);
+    return this.dispatchService.updateRentalProgress(user.id, user.role, jobId, body);
   }
 
   @Get('jobs/:id/matching-trucks')

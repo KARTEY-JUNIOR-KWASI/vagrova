@@ -89,11 +89,24 @@ export class PaymentsController {
   @HttpCode(HttpStatus.OK)
   async manualConfirmPayment(
     @CurrentUser() user: User,
-    @Body() body: { providerRef: string; notes?: string },
+    @Body() body: { providerRef: string; notes?: string; evidenceRef?: string },
   ) {
+    if (!body?.providerRef?.trim()) {
+      throw new BadRequestException('Payment reference (providerRef) is required.');
+    }
+    if (!body?.notes?.trim() && !body?.evidenceRef?.trim()) {
+      throw new BadRequestException(
+        'Verification notes or payment evidence reference (e.g., bank slip or MoMo transaction ID) is required.',
+      );
+    }
     return this.paymentsService.processPaymentConfirmation(
-      body.providerRef,
-      `MANUAL_ADMIN_${user.id}`
+      body.providerRef.trim(),
+      body.evidenceRef?.trim() || `MANUAL_ADMIN_${user.id}`,
+      {
+        actorId: user.id,
+        notes: body.notes?.trim(),
+        evidenceRef: body.evidenceRef?.trim(),
+      },
     );
   }
 }

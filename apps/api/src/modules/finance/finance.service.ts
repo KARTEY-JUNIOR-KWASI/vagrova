@@ -89,6 +89,12 @@ export class FinanceService {
       throw new BadRequestException('Cannot settle payout on a DISPUTED job. Dispute must be resolved first.');
     }
 
+    if (job.status !== JobStatus.DELIVERED && job.status !== JobStatus.COMPLETED) {
+      throw new BadRequestException(
+        `Cannot settle payout while job is "${job.status}". Delivery must be confirmed first.`,
+      );
+    }
+
     if (!job.driverId) {
       throw new BadRequestException('No driver/carrier is linked to this job.');
     }
@@ -253,6 +259,81 @@ export class FinanceService {
       expenseId: expense.id,
       category: expense.category,
       amountGHS: (Number(amountMinorUnits) / 100).toFixed(2),
+    };
+  }
+
+  /**
+   * Issues a customer refund for a confirmed payment, marking it REFUNDED and
+   * posting balanced double-entry reversal ledger entries.
+   */
+  async issueCustomerRefund(
+    adminId: string,
+    paymentId: string,
+    reason: string,
+  ) {
+    if (!reason?.trim()) {
+      throw new BadRequestException('Refund reason is required.');
+    }
+
+    const payment = await this.prisma.payment.findUnique({
+      where: { id: paymentId },
+      include: { job: true },
+    });
+    if (!payment) {
+      throw new NotFoundException('Payment not found');
+    }
+    if (payment.status !== PaymentStatus.CONFIRMED) {
+      throw new BadRequestException(
+        `Only CONFIRMED payments can be refunded (current status: ${payment.status}).`,
+      );
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.payment.update({
+        where: { id: paymentId },
+        data: { status: PaymentStatus.REFUNDED },
+      });
+
+      await tx.ledgerEntry.create({
+        data: {
+          accountCode: '2020-CUSTOMER-DEPOSITS-ESCROW',
+          entryType: LedgerEntryType.DEBIT,
+          amountMinorUnits: payment.amountMinorUnits,
+          currency: payment.currency,
+          paymentId: payment.id,
+          description: `Refund customer deposit for Job ${payment.job.jobNumber}: ${reason.trim()}`,
+        },
+      });
+
+      await tx.ledgerEntry.create({
+        data: {
+          accountCode: '1020-BANK-MOMO-DISBURSEMENT',
+          entryType: LedgerEntryType.CREDIT,
+          amountMinorUnits: payment.amountMinorUnits,
+          currency: payment.currency,
+          paymentId: payment.id,
+          description: `Refund disbursed to customer for Job ${payment.job.jobNumber}`,
+        },
+      });
+    });
+
+    await this.auditService.log({
+      actorId: adminId,
+      action: 'CUSTOMER_PAYMENT_REFUNDED',
+      entityName: 'Payment',
+      entityId: payment.id,
+      afterState: {
+        jobNumber: payment.job.jobNumber,
+        amount: payment.amountMinorUnits.toString(),
+        reason: reason.trim(),
+      },
+    });
+
+    return {
+      success: true,
+      paymentId: payment.id,
+      status: PaymentStatus.REFUNDED,
+      refundedGHS: (Number(payment.amountMinorUnits) / 100).toFixed(2),
     };
   }
 

@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { Camera, PhoneCall, FileCheck2, History, UserCheck } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Camera, PhoneCall, PhoneMissed, FileCheck2, History, UserCheck, Volume2, VolumeX, Clock } from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
 import { adminApi } from '@/lib/api';
 
@@ -72,6 +72,30 @@ export default function QuotationsPage() {
   const [operationalGhs, setOperationalGhs] = useState('300');
   const [negotiationNotes, setNegotiationNotes] = useState('');
   const [generatedInvoice, setGeneratedInvoice] = useState<{ invoiceNumber: string; pdfUrl: string } | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [queueFilter, setQueueFilter] = useState<'ALL' | 'UNCALLED' | 'FOLLOW_UP' | 'ACTIVE'>('ALL');
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const seenIdsRef = useRef<Set<string> | null>(null);
+
+  const playAlertChime = () => {
+    if (!soundEnabled || typeof window === 'undefined') return;
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      osc.frequency.setValueAtTime(1174.66, ctx.currentTime + 0.12);
+      gain.gain.setValueAtTime(0.18, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.45);
+    } catch {}
+  };
 
   const loadQueue = () => {
     const token = typeof window !== 'undefined' ? localStorage.getItem('vagrova_admin_token') : null;
@@ -80,9 +104,21 @@ export default function QuotationsPage() {
       .getQuotesQueue()
       .then((rows) => {
         if (Array.isArray(rows)) {
+          const incomingIds = new Set(rows.map((r: any) => r.id));
+          if (seenIdsRef.current !== null) {
+            const hasNewSubmitted = rows.some(
+              (r: any) => !seenIdsRef.current!.has(r.id) && r.bookingStatus === 'SUBMITTED',
+            );
+            if (hasNewSubmitted) {
+              playAlertChime();
+            }
+          }
+          seenIdsRef.current = incomingIds;
           setRequests(rows);
-          setSelected(rows[0] ?? null);
-          setInternalNotes(rows[0]?.internalNotes || '');
+          setSelected((prev: any) => rows.find((r: any) => r.id === prev?.id) ?? rows[0] ?? null);
+          if (!selected && rows[0]) {
+            setInternalNotes(rows[0]?.internalNotes || '');
+          }
           setLiveMode(true);
         }
       })
@@ -92,8 +128,12 @@ export default function QuotationsPage() {
   useEffect(() => {
     loadQueue();
     const timer = setInterval(loadQueue, 15000);
-    return () => clearInterval(timer);
-  }, []);
+    const clock = setInterval(() => setNowMs(Date.now()), 15000);
+    return () => {
+      clearInterval(timer);
+      clearInterval(clock);
+    };
+  }, [soundEnabled]);
 
   const totalGhs =
     (Number(transportGhs) || 0) +
@@ -181,11 +221,69 @@ export default function QuotationsPage() {
     }
   };
 
+  const handleMarkNoAnswer = async () => {
+    if (!liveMode || !selected?.id) {
+      alert('Connect Live API in the top bar to log follow-ups.');
+      return;
+    }
+    try {
+      await adminApi.logCommunication(
+        selected.id,
+        'PHONE_NO_ANSWER',
+        'Customer did not answer phone call — scheduled for follow-up.',
+      );
+      if (selected.bookingStatus === 'SUBMITTED') {
+        await adminApi.assignBookingOfficer(selected.id, internalNotes || 'No answer on first call — follow-up needed.');
+      }
+      loadQueue();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to log no-answer follow-up');
+    }
+  };
+
   const activeRevisions = selected?.quotes?.[0]?.revisions || [];
+  const getNoAnswerCount = (q: any) =>
+    Array.isArray(q?.communicationLogs)
+      ? q.communicationLogs.filter((c: any) => c.channel === 'PHONE_NO_ANSWER').length
+      : 0;
+
+  const filteredRequests = requests.filter((q) => {
+    if (queueFilter === 'UNCALLED') return q.bookingStatus === 'SUBMITTED';
+    if (queueFilter === 'FOLLOW_UP') return getNoAnswerCount(q) > 0 && !['ACCEPTED', 'PAID', 'CANCELLED'].includes(q.bookingStatus);
+    if (queueFilter === 'ACTIVE') return ['UNDER_REVIEW', 'NEGOTIATING', 'QUOTED'].includes(q.bookingStatus);
+    return true;
+  });
+  const overdueSubmitted = requests.filter(
+    (r) => r.bookingStatus === 'SUBMITTED' && nowMs - new Date(r.createdAt).getTime() >= 5 * 60 * 1000,
+  );
 
   return (
     <AdminShell>
       <div style={{ maxWidth: '1400px' }}>
+        {overdueSubmitted.length > 0 && (
+          <div
+            style={{
+              backgroundColor: '#FADBD8',
+              border: '1px solid #F5B7B1',
+              color: '#87241B',
+              padding: '10px 16px',
+              borderRadius: '8px',
+              marginBottom: '14px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              fontSize: '13px',
+              fontWeight: 800,
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+              <Clock size={16} />
+              SLA ALERT: {overdueSubmitted.length} customer order{overdueSubmitted.length === 1 ? '' : 's'} waiting over 5 minutes without a call!
+            </span>
+            <span>Claim &amp; Call Now</span>
+          </div>
+        )}
+
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '20px' }}>
           <div>
             <h1 style={{ fontFamily: '"Archivo", sans-serif', fontSize: '24px', fontWeight: 700, color: '#0D6D78' }}>
@@ -196,6 +294,16 @@ export default function QuotationsPage() {
             </p>
           </div>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <button
+              type="button"
+              onClick={() => setSoundEnabled((s) => !s)}
+              className="btn-secondary"
+              style={{ height: '32px', fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+              title="Toggle new-order sound alert"
+            >
+              {soundEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
+              <span>{soundEnabled ? 'Alert On' : 'Muted'}</span>
+            </button>
             <button onClick={loadQueue} className="btn-secondary" style={{ height: '32px', fontSize: '12px' }}>
               Refresh
             </button>
@@ -208,15 +316,48 @@ export default function QuotationsPage() {
         <div style={{ display: 'grid', gridTemplateColumns: '430px 1fr', gap: '20px', alignItems: 'start' }}>
           {/* Left Column: Booking Queue */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            {requests.length === 0 && (
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              {[
+                { id: 'ALL', label: `All (${requests.length})` },
+                { id: 'UNCALLED', label: `Uncalled (${requests.filter((r) => r.bookingStatus === 'SUBMITTED').length})` },
+                { id: 'FOLLOW_UP', label: `No Answer (${requests.filter((r) => getNoAnswerCount(r) > 0).length})` },
+                { id: 'ACTIVE', label: 'Negotiating' },
+              ].map((tab) => {
+                const active = queueFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setQueueFilter(tab.id as any)}
+                    style={{
+                      padding: '5px 10px',
+                      borderRadius: '999px',
+                      border: `1px solid ${active ? '#0D6D78' : '#CFE0E3'}`,
+                      backgroundColor: active ? '#0D6D78' : '#FFFFFF',
+                      color: active ? '#FFC600' : '#0D6D78',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {filteredRequests.length === 0 && (
               <div className="card" style={{ padding: '24px 18px', textAlign: 'center', color: '#4B6B70', fontSize: '13px' }}>
-                <div style={{ fontWeight: 700, color: '#0D6D78', marginBottom: '4px' }}>No quotation requests yet</div>
-                New customer haulage &amp; machinery bookings from the live database will appear here.
+                <div style={{ fontWeight: 700, color: '#0D6D78', marginBottom: '4px' }}>No requests in this view</div>
+                Switch filter tabs or wait for new customer haulage &amp; machinery bookings.
               </div>
             )}
-            {requests.map((q) => {
+            {filteredRequests.map((q) => {
               const ss = STATUS_STYLES[q.bookingStatus || 'SUBMITTED'] || STATUS_STYLES.SUBMITTED;
               const isSelected = selected?.id === q.id;
+              const waitMinutes = Math.max(0, Math.floor((nowMs - new Date(q.createdAt).getTime()) / 60000));
+              const isSlaOverdue = q.bookingStatus === 'SUBMITTED' && waitMinutes >= 5;
+              const noAnswerCount = getNoAnswerCount(q);
               return (
                 <button
                   key={q.id}
@@ -228,9 +369,10 @@ export default function QuotationsPage() {
                   style={{
                     textAlign: 'left',
                     padding: '14px 16px',
-                    borderLeft: `4px solid ${ss.edge}`,
-                    borderColor: isSelected ? '#0D6D78' : '#CFE0E3',
+                    borderLeft: `4px solid ${isSlaOverdue ? '#C0392B' : ss.edge}`,
+                    borderColor: isSelected ? '#0D6D78' : isSlaOverdue ? '#E6B0AA' : '#CFE0E3',
                     borderWidth: isSelected ? '2px' : '1px',
+                    backgroundColor: isSlaOverdue ? '#FFF8F7' : '#FFFFFF',
                     cursor: 'pointer',
                   }}
                 >
@@ -238,9 +380,39 @@ export default function QuotationsPage() {
                     <span style={{ fontFamily: '"IBM Plex Mono", monospace', fontSize: '11px', fontWeight: 700, color: '#4B6B70' }}>
                       {q.jobNumber} · {q.serviceGroup || 'TRANSPORT'}
                     </span>
-                    <span style={{ backgroundColor: ss.bg, color: ss.text, fontSize: '10px', fontWeight: 700, padding: '2px 7px', borderRadius: '4px' }}>
-                      {q.bookingStatus || 'SUBMITTED'}
-                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                      {noAnswerCount > 0 && (
+                        <span
+                          style={{
+                            fontSize: '10px',
+                            fontWeight: 800,
+                            padding: '2px 6px',
+                            borderRadius: '4px',
+                            backgroundColor: '#FFF5D6',
+                            color: '#7A5300',
+                          }}
+                        >
+                          No Answer ×{noAnswerCount}
+                        </span>
+                      )}
+                      {q.bookingStatus === 'SUBMITTED' && (
+                        <span
+                          style={{
+                            fontSize: '10px',
+                            fontWeight: 800,
+                            padding: '2px 6px',
+                            borderRadius: '4px',
+                            backgroundColor: isSlaOverdue ? '#C0392B' : '#FFF5D6',
+                            color: isSlaOverdue ? '#FFFFFF' : '#7A5300',
+                          }}
+                        >
+                          {isSlaOverdue ? `OVERDUE ${waitMinutes}m` : `${waitMinutes}m wait`}
+                        </span>
+                      )}
+                      <span style={{ backgroundColor: ss.bg, color: ss.text, fontSize: '10px', fontWeight: 700, padding: '2px 7px', borderRadius: '4px' }}>
+                        {q.bookingStatus || 'SUBMITTED'}
+                      </span>
+                    </div>
                   </div>
                   <div style={{ fontWeight: 700, fontSize: '15px', color: '#0D6D78' }}>
                     {q.customer?.user?.name || 'Customer'}
@@ -268,14 +440,37 @@ export default function QuotationsPage() {
                     {selected.description}
                   </div>
                 </div>
-                <button
-                  onClick={handleAssignMe}
-                  className="btn-secondary"
-                  style={{ height: '36px', fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                >
-                  <UserCheck size={14} />
-                  {selected.assignedOfficer ? `Officer: ${selected.assignedOfficer.name}` : 'Assign to Me'}
-                </button>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    onClick={handleMarkNoAnswer}
+                    style={{
+                      height: '36px',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      padding: '0 12px',
+                      borderRadius: '6px',
+                      border: '1px solid #F5D5CF',
+                      backgroundColor: '#FFF5F5',
+                      color: '#87241B',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <PhoneMissed size={14} />
+                    No Answer
+                  </button>
+                  <button
+                    onClick={handleAssignMe}
+                    className="btn-secondary"
+                    style={{ height: '36px', fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                  >
+                    <UserCheck size={14} />
+                    {selected.assignedOfficer ? `Officer: ${selected.assignedOfficer.name}` : 'Assign to Me'}
+                  </button>
+                </div>
               </div>
 
               {/* Project / Cargo Details & Internal Notes */}

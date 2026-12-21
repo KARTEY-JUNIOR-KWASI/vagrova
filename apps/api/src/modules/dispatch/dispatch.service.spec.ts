@@ -30,6 +30,7 @@ describe('DispatchService — Atomic Acceptance & State Machine', () => {
         findUnique: async ({ where }: any) => ({
           id: where.userId === 'user-1' ? 'prov-1' : 'prov-2',
           userId: where.userId,
+          verificationStatus: 'APPROVED',
         }),
       },
       $transaction: async (cb: any) => {
@@ -179,14 +180,16 @@ describe('DispatchService — Atomic Acceptance & State Machine', () => {
         }),
       },
       truck: {
-        findUnique: async () => ({ id: 'truck-1', plate: 'GW-2290-22', status: 'AVAILABLE' }),
+        findUnique: async () => ({ id: 'truck-1', plate: 'GW-2290-22', status: 'AVAILABLE', deletedAt: null }),
       },
       provider: {
-        findUnique: async () => ({ id: 'prov-1', userId: 'drv-1' }),
+        findUnique: async () => ({ id: 'prov-1', userId: 'drv-1', verificationStatus: 'APPROVED' }),
       },
-      assignment: {
-        findFirst: async () => ({ id: 'assign-existing', status: 'ACTIVE' }),
-      },
+      $transaction: async (cb: any) =>
+        cb({
+          truck: { updateMany: async () => ({ count: 1 }) },
+          assignment: { findFirst: async () => ({ id: 'assign-existing', status: 'ACTIVE' }) },
+        }),
     };
     const service = new DispatchService(mockPrisma, { log: async () => {} } as any);
 
@@ -197,6 +200,35 @@ describe('DispatchService — Atomic Acceptance & State Machine', () => {
           driverId: 'prov-1',
         }),
       ConflictException,
+    );
+  });
+
+  it('blocks skipping rental lifecycle steps or unauthorized driver updates', async () => {
+    const mockPrisma: any = {
+      rentalRecord: {
+        findUnique: async () => ({
+          id: 'rent-1',
+          jobId: 'job-1',
+          status: 'SCHEDULED',
+          job: { jobNumber: 'VGJ-004829', driverId: 'prov-1' },
+        }),
+      },
+      provider: {
+        findUnique: async () => ({ id: 'prov-other', userId: 'user-other' }),
+      },
+    };
+    const service = new DispatchService(mockPrisma, { log: async () => {} } as any);
+
+    // Other driver cannot update another driver's rental
+    await assert.rejects(
+      () => service.updateRentalProgress('user-other', 'DRIVER' as any, 'job-1', { status: 'MOBILIZING' as any }),
+      /not the assigned operator/i,
+    );
+
+    // Admin cannot jump directly from SCHEDULED to COMPLETED
+    await assert.rejects(
+      () => service.updateRentalProgress('admin-1', 'ADMIN' as any, 'job-1', { status: 'COMPLETED' as any }),
+      BadRequestException,
     );
   });
 });

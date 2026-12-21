@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { colors } from '@vagrova/ui';
-import { Calculator, ShieldCheck } from 'lucide-react';
+import { PhoneCall, ShieldCheck } from 'lucide-react';
 
 export interface EquipmentRateInfo {
   id?: string;
@@ -76,72 +76,20 @@ interface PriceEstimateCardProps {
 
 export default function PriceEstimateCard({
   equipment,
-  mode,
-  pickupAddress,
-  deliveryAddress,
-  durationValue = '1',
-  durationUnit = 'DAYS',
-  includeMobilisation = true,
-  stagingDays = '2',
 }: PriceEstimateCardProps) {
-  const rates = getRateGhs(equipment);
-  const rows: Array<{ label: string; value: number }> = [];
-
-  if (mode === 'MACHINERY') {
-    const qty = Math.max(1, parseInt(durationValue, 10) || 1);
-    const days =
-      durationUnit === 'HOURS'
-        ? Math.max(0.5, qty / 8)
-        : durationUnit === 'WEEKS'
-        ? qty * 7
-        : durationUnit === 'MONTHS'
-        ? qty * 26
-        : qty;
-    const dailyRate = rates.unit > 0 ? rates.unit : rates.base;
-    const usageTotal = dailyRate * days;
-    rows.push({
-      label: `Equipment Hire (${qty} ${durationUnit.toLowerCase()} @ ${formatGhs(dailyRate)}/day)`,
-      value: usageTotal,
-    });
-    if (includeMobilisation && rates.mob > 0) {
-      rows.push({ label: 'Lowbed Mobilisation & Return', value: rates.mob });
-    }
-  } else if (mode === 'CARGO_STATION') {
-    const days = Math.max(1, parseInt(stagingDays, 10) || 1);
-    rows.push({ label: 'Hub Handling & Dispatch Base', value: rates.base });
-    if (days > 1) {
-      rows.push({ label: `Staging & Storage (${days} days)`, value: (days - 1) * 250 });
-    }
-  } else {
-    const km = estimateRouteKm(pickupAddress, deliveryAddress);
-    rows.push({ label: 'Base Dispatch & Loading', value: rates.base });
-    if (rates.pricingModel === 'HOURLY') {
-      const hrs = 4;
-      rows.push({ label: `Est. Operation (${hrs} hrs @ ${formatGhs(rates.unit)}/hr)`, value: rates.unit * hrs });
-    } else if (rates.unit > 0) {
-      rows.push({ label: `Est. Haulage (~${km} km @ ${formatGhs(rates.unit)}/km)`, value: rates.unit * km });
-    }
-    if (rates.mob > 0) {
-      rows.push({ label: 'Equipment Mobilisation', value: rates.mob });
-    }
-  }
-
-  const total = rows.reduce((sum, r) => sum + r.value, 0);
-  const deposit = Math.round(total * 0.3);
-
   return (
     <div
       style={{
-        backgroundColor: colors.waybillPaper,
+        backgroundColor: '#F3F9F9',
         border: `1.5px solid ${colors.asphalt}`,
-        borderRadius: '10px',
-        padding: '13px 14px',
+        borderRadius: '12px',
+        padding: '14px',
         marginBottom: '12px',
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <Calculator size={15} color={colors.asphalt} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+          <PhoneCall size={15} color={colors.asphalt} />
           <span
             style={{
               fontFamily: 'var(--font-mono)',
@@ -152,58 +100,30 @@ export default function PriceEstimateCard({
               textTransform: 'uppercase',
             }}
           >
-            Instant Price Estimate
+            Quotation By Negotiation
           </span>
         </div>
         <span
           style={{
             fontSize: '10px',
-            fontWeight: 700,
-            padding: '2px 7px',
+            fontWeight: 800,
+            padding: '2px 8px',
             borderRadius: '999px',
             backgroundColor: colors.safetyAmber,
             color: colors.asphalt,
           }}
         >
-          Live GHS Rate
+          Manual Quote
         </span>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', marginBottom: '8px' }}>
-        {rows.map((r) => (
-          <div key={r.label} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: colors.gravelGrey }}>
-            <span>{r.label}</span>
-            <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600, color: colors.asphalt }}>{formatGhs(r.value)}</span>
-          </div>
-        ))}
-      </div>
+      <p style={{ fontSize: '13px', fontWeight: 600, color: '#274448', lineHeight: 1.45, marginBottom: '8px' }}>
+        {equipment?.name ? `Your ${equipment.name} request ` : 'Your request '}will be reviewed directly by our dispatch team. We will call you to discuss the job details, agree on the final rate, and send your official quotation.
+      </p>
 
-      <div
-        style={{
-          borderTop: `1px dashed ${colors.grey300}`,
-          paddingTop: '8px',
-          display: 'flex',
-          alignItems: 'baseline',
-          justifyContent: 'space-between',
-        }}
-      >
-        <div>
-          <div style={{ fontSize: '11px', fontWeight: 700, color: colors.asphalt }}>Estimated Total</div>
-          <div style={{ fontSize: '10px', color: colors.gravelGrey, display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}>
-            <ShieldCheck size={11} color={colors.weighbridgeGreen} />
-            <span>30% booking deposit: {formatGhs(deposit)}</span>
-          </div>
-        </div>
-        <div
-          style={{
-            fontFamily: 'var(--font-heading)',
-            fontSize: '20px',
-            fontWeight: 800,
-            color: colors.asphalt,
-          }}
-        >
-          {formatGhs(total)}
-        </div>
+      <div style={{ fontSize: '11.5px', fontWeight: 700, color: colors.weighbridgeGreen, display: 'flex', alignItems: 'center', gap: '5px' }}>
+        <ShieldCheck size={13} color={colors.weighbridgeGreen} />
+        <span>No upfront charge — you only pay after approving the final quote</span>
       </div>
     </div>
   );

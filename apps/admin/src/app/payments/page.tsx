@@ -18,6 +18,11 @@ interface PaymentRow {
 
 export default function PaymentsPage() {
   const [payments, setPayments] = useState<PaymentRow[]>([]);
+  const [confirmingRef, setConfirmingRef] = useState<string | null>(null);
+  const [evidenceRef, setEvidenceRef] = useState('');
+  const [notes, setNotes] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
 
   useEffect(() => {
     const token = typeof window !== 'undefined' ? localStorage.getItem('vagrova_admin_token') : null;
@@ -45,10 +50,28 @@ export default function PaymentsPage() {
       .catch(() => {});
   }, []);
 
-  const handleConfirmManual = (ref: string) => {
-    setPayments(
-      payments.map((p) => (p.ref === ref ? { ...p, status: 'CONFIRMED' } : p)),
-    );
+  const handleConfirmManual = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!confirmingRef) return;
+    if (!evidenceRef.trim() && !notes.trim()) {
+      setConfirmError('Please enter a receipt/MoMo transaction ID or verification notes.');
+      return;
+    }
+    setSaving(true);
+    setConfirmError(null);
+    try {
+      await adminApi.manualConfirmPayment(confirmingRef, notes.trim(), evidenceRef.trim() || undefined);
+      setPayments(
+        payments.map((p) => (p.ref === confirmingRef ? { ...p, status: 'CONFIRMED' } : p)),
+      );
+      setConfirmingRef(null);
+      setEvidenceRef('');
+      setNotes('');
+    } catch (err) {
+      setConfirmError(err instanceof Error ? err.message : 'Manual confirmation failed');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -115,7 +138,10 @@ export default function PaymentsPage() {
                         <button
                           className="btn-primary"
                           style={{ height: '28px', fontSize: '11px', padding: '0 10px' }}
-                          onClick={() => handleConfirmManual(p.ref)}
+                          onClick={() => {
+                            setConfirmingRef(p.ref);
+                            setConfirmError(null);
+                          }}
                         >
                           Confirm Proof
                         </button>
@@ -129,6 +155,80 @@ export default function PaymentsPage() {
             </tbody>
           </table>
         </div>
+
+        {confirmingRef && (
+          <div
+            style={{
+              position: 'fixed',
+              inset: 0,
+              backgroundColor: 'rgba(13, 109, 120, 0.5)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              zIndex: 100,
+            }}
+          >
+            <form
+              onSubmit={handleConfirmManual}
+              style={{
+                width: '100%',
+                maxWidth: '420px',
+                backgroundColor: '#FFFFFF',
+                borderRadius: '10px',
+                padding: '22px',
+                border: '1px solid #CFE0E3',
+              }}
+            >
+              <h2 style={{ fontFamily: '"Archivo", sans-serif', fontSize: '18px', fontWeight: 700, color: '#0D6D78', marginBottom: '6px' }}>
+                Verify Payment Proof ({confirmingRef})
+              </h2>
+              <p style={{ fontSize: '12.5px', color: '#4B6B70', marginBottom: '14px' }}>
+                An audit record with evidence is required before confirming this payment.
+              </p>
+
+              <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#4B6B70', textTransform: 'uppercase', marginBottom: '4px' }}>
+                MoMo / Bank Slip Reference *
+              </label>
+              <input
+                className="input"
+                value={evidenceRef}
+                onChange={(e) => setEvidenceRef(e.target.value)}
+                placeholder="e.g. MOMO-TXN-8849201"
+                style={{ width: '100%', marginBottom: '12px' }}
+              />
+
+              <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#4B6B70', textTransform: 'uppercase', marginBottom: '4px' }}>
+                Verification Notes *
+              </label>
+              <input
+                className="input"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="e.g. Verified against MTN MoMo merchant statement"
+                style={{ width: '100%', marginBottom: '12px' }}
+              />
+
+              {confirmError && (
+                <div style={{ backgroundColor: '#FADBD8', color: '#C0392B', fontSize: '12px', fontWeight: 600, padding: '8px 10px', borderRadius: '4px', marginBottom: '12px' }}>
+                  {confirmError}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  onClick={() => setConfirmingRef(null)}
+                  style={{ padding: '8px 14px', borderRadius: '6px', border: '1px solid #CFE0E3', backgroundColor: '#FFFFFF', color: '#0D6D78', fontWeight: 600, cursor: 'pointer' }}
+                >
+                  Cancel
+                </button>
+                <button type="submit" disabled={saving} className="btn-primary" style={{ padding: '8px 14px' }}>
+                  {saving ? 'Confirming...' : 'Confirm & Post Ledger'}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
       </div>
     </AdminShell>
   );

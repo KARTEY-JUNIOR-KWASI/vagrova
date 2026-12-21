@@ -83,7 +83,17 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     setLoading(true);
     try {
       const res = await adminApi.verifyOtp(phone.trim(), otp.trim());
-      const STAFF_ROLES = ['SUPER_ADMIN', 'ADMIN', 'DISPATCHER', 'OPERATIONS_MANAGER', 'FINANCE', 'AGENT'];
+      const STAFF_ROLES = [
+        'SUPER_ADMIN',
+        'ADMIN',
+        'DISPATCHER',
+        'OPERATIONS_MANAGER',
+        'FINANCE',
+        'AGENT',
+        'BOOKING_OFFICER',
+        'SALES_OFFICER',
+        'FLEET_MANAGER',
+      ];
       if (!STAFF_ROLES.includes(res.user?.role)) {
         setError(`Account role is ${res.user?.role || 'CUSTOMER'}. Sign in with your Admin phone number.`);
         return;
@@ -179,9 +189,48 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           )}
         </div>
 
-        {/* Page content */}
+        {/* Page content — gated behind authenticated staff session */}
         <div style={{ flex: 1, overflowY: 'auto', padding: '24px', backgroundColor: '#EBF2F3' }}>
-          {children}
+          {isConnected ? (
+            children
+          ) : (
+            <div
+              style={{
+                maxWidth: '460px',
+                margin: '64px auto',
+                backgroundColor: '#FFFFFF',
+                borderRadius: '12px',
+                border: '1px solid #CFE0E3',
+                padding: '28px',
+                textAlign: 'center',
+              }}
+            >
+              <div style={{ fontSize: '11px', fontWeight: 800, letterSpacing: '0.08em', color: '#4B6B70', textTransform: 'uppercase', marginBottom: '8px' }}>
+                Authentication Required
+              </div>
+              <h2 style={{ fontFamily: '"Archivo", sans-serif', fontSize: '20px', fontWeight: 800, color: '#0D6D78', marginBottom: '10px' }}>
+                Sign in to Operations Console
+              </h2>
+              <p style={{ fontSize: '13.5px', color: '#4B6B70', lineHeight: 1.5, marginBottom: '18px' }}>
+                Connect with an authorized Vagrova staff account to view live bookings, customer records, payments, and fleet dispatch queues.
+              </p>
+              <button
+                onClick={() => setShowAuthModal(true)}
+                style={{
+                  backgroundColor: '#0D6D78',
+                  color: '#FFC600',
+                  border: 'none',
+                  borderRadius: '6px',
+                  padding: '10px 18px',
+                  fontSize: '13.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                Staff OTP Sign-In →
+              </button>
+            </div>
+          )}
         </div>
       </div>
 

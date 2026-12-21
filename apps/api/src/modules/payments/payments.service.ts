@@ -31,6 +31,12 @@ export class PaymentsService {
    * Initializes a deposit payment with strict idempotency protection.
    */
   async initializeDeposit(userId: string, dto: InitializeDepositDto) {
+    if (dto.method === PaymentMethod.CASH) {
+      throw new BadRequestException(
+        'Cash on delivery is not accepted. All payments must be made directly to Vagrova via Mobile Money or Bank Transfer.',
+      );
+    }
+
     // 1. Check idempotency: If payment already started/completed with this key, return it
     const existing = await this.prisma.payment.findUnique({
       where: { idempotencyKey: dto.idempotencyKey },
@@ -123,6 +129,11 @@ export class PaymentsService {
       amountMinorUnits?: string | number;
     },
   ) {
+    if (dto.method === PaymentMethod.CASH) {
+      throw new BadRequestException(
+        'Cash on delivery is not accepted. All payments must be made directly to Vagrova via Mobile Money or Bank Transfer.',
+      );
+    }
     const existing = await this.prisma.payment.findUnique({
       where: { idempotencyKey: dto.idempotencyKey },
     });
@@ -150,6 +161,19 @@ export class PaymentsService {
     if (!invoice) throw new NotFoundException('Invoice not found');
     if (invoice.quote.jobRequest.customer.userId !== userId) {
       throw new ForbiddenException('Not authorized to pay this invoice');
+    }
+    if (invoice.status === InvoiceStatus.PAID) {
+      throw new BadRequestException('This invoice has already been paid.');
+    }
+    if (invoice.status === InvoiceStatus.EXPIRED || invoice.status === InvoiceStatus.CANCELLED) {
+      throw new BadRequestException(`This invoice is ${invoice.status.toLowerCase()} and cannot be paid.`);
+    }
+    if (invoice.expiresAt && new Date() > invoice.expiresAt) {
+      await this.prisma.invoice.update({
+        where: { id: invoice.id },
+        data: { status: InvoiceStatus.EXPIRED },
+      });
+      throw new BadRequestException('This invoice has expired. Please request a refreshed quotation or invoice.');
     }
     if (!invoice.quote.job) {
       throw new BadRequestException('Accept the quotation before initiating invoice payment');
@@ -209,10 +233,14 @@ export class PaymentsService {
    * Processes verified payment confirmation in an atomic database transaction.
    * Creates double-entry financial ledger postings and flags job as confirmed.
    */
-  async processPaymentConfirmation(providerRef: string, externalTransactionId: string) {
+  async processPaymentConfirmation(
+    providerRef: string,
+    externalTransactionId: string,
+    manualAudit?: { actorId: string; notes?: string; evidenceRef?: string },
+  ) {
     const payment = await this.prisma.payment.findUnique({
       where: { providerRef },
-      include: { job: true },
+      include: { job: true, invoice: true },
     });
 
     if (!payment) {
@@ -222,6 +250,15 @@ export class PaymentsService {
     if (payment.status === PaymentStatus.CONFIRMED) {
       this.logger.warn(`Duplicate webhook callback received for already confirmed payment: ${providerRef}`);
       return { success: true, message: 'Already processed' };
+    }
+
+    if (payment.invoice) {
+      if (payment.invoice.status === InvoiceStatus.EXPIRED || payment.invoice.status === InvoiceStatus.CANCELLED) {
+        throw new BadRequestException(`Cannot confirm payment for ${payment.invoice.status.toLowerCase()} invoice.`);
+      }
+      if (!manualAudit && payment.invoice.expiresAt && new Date() > payment.invoice.expiresAt) {
+        throw new BadRequestException('Invoice has expired and cannot be confirmed automatically.');
+      }
     }
 
     // ATOMIC DATABASE TRANSACTION
@@ -292,13 +329,16 @@ export class PaymentsService {
     this.logger.log(`[PAYMENT-CONFIRMED] Job ${payment.job.jobNumber} deposit confirmed. Double-entry ledger posted.`);
 
     await this.auditService.log({
-      action: 'PAYMENT_DEPOSIT_CONFIRMED_LEDGER_POSTED',
+      actorId: manualAudit?.actorId,
+      action: manualAudit ? 'PAYMENT_MANUAL_CONFIRMED_LEDGER_POSTED' : 'PAYMENT_DEPOSIT_CONFIRMED_LEDGER_POSTED',
       entityName: 'Payment',
       entityId: payment.id,
       afterState: {
         providerRef,
         externalTransactionId,
         amount: payment.amountMinorUnits.toString(),
+        ...(manualAudit?.notes ? { notes: manualAudit.notes } : {}),
+        ...(manualAudit?.evidenceRef ? { evidenceRef: manualAudit.evidenceRef } : {}),
       },
     });
 

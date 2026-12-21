@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -36,6 +36,14 @@ export class StorageService {
    */
   async uploadFile(file: StorageFile, folder = 'general'): Promise<string> {
     const cloud = this.cloudinaryConfig;
+    const isProd = process.env.NODE_ENV === 'production';
+
+    if (isProd && !cloud) {
+      throw new ServiceUnavailableException(
+        'Cloud media storage (Cloudinary) is required in production. Please configure CLOUDINARY_* env vars.',
+      );
+    }
+
     if (cloud) {
       try {
         const timestamp = Math.floor(Date.now() / 1000).toString();
@@ -62,14 +70,20 @@ export class StorageService {
             this.logger.log(`[STORAGE-CLOUD] Uploaded to Cloudinary: ${json.secure_url}`);
             return json.secure_url;
           }
-        } else {
-          const errText = await res.text().catch(() => '');
-          this.logger.warn(`[STORAGE-CLOUD] Cloudinary upload failed (${res.status}): ${errText}`);
+        }
+        const errText = await res.text().catch(() => '');
+        this.logger.error(`[STORAGE-CLOUD] Cloudinary upload failed (${res.status}): ${errText}`);
+        if (isProd) {
+          throw new ServiceUnavailableException('Cloud media upload failed. Please retry.');
         }
       } catch (err) {
-        this.logger.warn(
-          `[STORAGE-CLOUD] Cloudinary error, falling back to local disk: ${err instanceof Error ? err.message : String(err)}`,
+        if (err instanceof ServiceUnavailableException) throw err;
+        this.logger.error(
+          `[STORAGE-CLOUD] Cloudinary error: ${err instanceof Error ? err.message : String(err)}`,
         );
+        if (isProd) {
+          throw new ServiceUnavailableException('Cloud media storage is temporarily unreachable.');
+        }
       }
     }
 

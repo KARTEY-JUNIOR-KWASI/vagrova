@@ -16,6 +16,7 @@ import * as bcrypt from 'bcryptjs';
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
+  private readonly otpFailures = new Map<string, { count: number; lockedUntil: number }>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -107,6 +108,13 @@ export class AuthService {
   }> {
     const phone = this.normalizePhone(rawPhone);
 
+    const failureState = this.otpFailures.get(phone);
+    if (failureState && failureState.lockedUntil > Date.now()) {
+      throw new ForbiddenException(
+        'Too many invalid verification attempts. Please wait 15 minutes before trying again.',
+      );
+    }
+
     const user = await this.prisma.user.findUnique({
       where: { phone },
       include: {
@@ -125,8 +133,28 @@ export class AuthService {
 
     const isValid = await bcrypt.compare(otp, user.otpSecret);
     if (!isValid) {
+      const nextCount = (failureState?.count || 0) + 1;
+      if (nextCount >= 5) {
+        this.otpFailures.set(phone, { count: nextCount, lockedUntil: Date.now() + 15 * 60 * 1000 });
+        await this.prisma.user.update({
+          where: { id: user.id },
+          data: { otpSecret: null, otpExpiresAt: null },
+        });
+        await this.auditService.log({
+          actorId: user.id,
+          action: 'SECURITY_OTP_LOCKOUT',
+          entityName: 'User',
+          entityId: user.id,
+        });
+        throw new ForbiddenException(
+          'Too many invalid verification attempts. Your code has been invalidated for 15 minutes.',
+        );
+      }
+      this.otpFailures.set(phone, { count: nextCount, lockedUntil: 0 });
       throw new UnauthorizedException('Invalid verification code.');
     }
+
+    this.otpFailures.delete(phone);
 
     const isReturningUser = Boolean(user.name && user.name !== 'New User');
 

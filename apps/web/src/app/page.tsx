@@ -4,13 +4,18 @@ import React, { useState, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import PriceEstimateCard, { formatGhs, getRateGhs } from '@/components/PriceEstimateCard';
+import PriceEstimateCard from '@/components/PriceEstimateCard';
 import LiveTrackingView from '@/components/LiveTrackingView';
 import OnboardingHero from '@/components/OnboardingHero';
 import QuoteReviewModal from '@/components/QuoteReviewModal';
 import DigitalWaybillModal from '@/components/DigitalWaybillModal';
 import LocationAutocompleteInput from '@/components/LocationAutocompleteInput';
 import YangoHomeScreen from '@/components/YangoHomeScreen';
+import TandemWelcomeScreen from '@/components/TandemWelcomeScreen';
+import TandemProfileSetup from '@/components/TandemProfileSetup';
+import MachineryRequestWizard from '@/components/MachineryRequestWizard';
+import LoadDetailsWizard from '@/components/LoadDetailsWizard';
+import ServiceHubScreen from '@/components/ServiceHubScreen';
 import {
   ToastBanner,
   NotificationBellButton,
@@ -84,6 +89,7 @@ type Screen =
   | 'auth_otp'
   | 'auth_profile'
   | 'home'
+  | 'service_hub'
   | 'route'
   | 'vehicles'
   | 'truck_detail'
@@ -448,206 +454,22 @@ export default function CustomerOrderingApp() {
            ════════════════════════════════════════════════════════════════════ */}
         {screen === 'splash' && (
           <OnboardingHero
-            onGetStarted={() => setScreen('auth_phone')}
+            onGetStarted={() => setScreen(authToken || customerName ? 'home' : 'welcome')}
             onDriverPortal={() => router.push('/driver')}
           />
         )}
 
         {/* ════════════════════════════════════════════════════════════════════
-            SCREEN 0B: ROLE SELECTION (ORDER A RIDE vs DRIVER / TRUCK OWNER)
+            SCREEN 0B: TANDEM-STYLE WELCOME WITH 4 ROTATING CATEGORIES
            ════════════════════════════════════════════════════════════════════ */}
         {screen === 'welcome' && (
-          <div
-            className="anim-screen-slide"
-            style={{
-              flex: 1,
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'space-between',
-              backgroundColor: colors.roadWhite,
-              minHeight: '100vh',
-            }}
-          >
-            {/* Top Bar */}
-            <div style={{ padding: '16px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: `1px solid ${colors.grey200}` }}>
-              <img
-                src="/vagrova-logo.png"
-                alt="Vagrova"
-                style={{ height: '24px', width: 'auto', display: 'block' }}
-              />
-              <div style={{ display: 'flex', border: `1px solid ${colors.grey200}`, borderRadius: '6px', overflow: 'hidden' }}>
-                {(['EN', 'TWI', 'GA'] as const).map((lang) => (
-                  <button
-                    key={lang}
-                    onClick={() => setLanguage(lang)}
-                    style={{
-                      padding: '4px 9px',
-                      fontSize: '11px',
-                      fontWeight: 700,
-                      border: 'none',
-                      backgroundColor: language === lang ? colors.asphalt : colors.roadWhite,
-                      color: language === lang ? colors.safetyAmber : colors.gravelGrey,
-                    }}
-                  >
-                    {lang}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Center Role Choice Stage */}
-            <div style={{ padding: '24px 20px', flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-              <div className="anim-fade-up" style={{ marginBottom: '22px' }}>
-                <div
-                  style={{
-                    fontFamily: 'var(--font-mono)',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    letterSpacing: '0.1em',
-                    color: colors.gravelGrey,
-                    textTransform: 'uppercase',
-                    marginBottom: '8px',
-                  }}
-                >
-                  Welcome to Vagrova
-                </div>
-                <h1
-                  style={{
-                    fontFamily: 'var(--font-heading)',
-                    fontSize: '28px',
-                    fontWeight: 800,
-                    color: colors.asphalt,
-                    lineHeight: 1.15,
-                    marginBottom: '8px',
-                  }}
-                >
-                  How would you like to{' '}
-                  <span style={{ borderBottom: `3px solid ${colors.safetyAmber}` }}>
-                    get started?
-                  </span>
-                </h1>
-                <p style={{ fontSize: '14px', color: colors.gravelGrey, lineHeight: 1.5 }}>
-                  Choose whether you want to book a truck for your cargo or register as a driver / truck owner.
-                </p>
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                {/* Option 1: Order a Ride / Book a Truck */}
-                <button
-                  onClick={() => setScreen(authToken || customerName ? 'home' : 'auth_phone')}
-                  className="vagrova-card-tap"
-                  style={{
-                    width: '100%',
-                    textAlign: 'left',
-                    padding: '18px',
-                    borderRadius: '18px',
-                    backgroundColor: colors.waybillPaper,
-                    border: `2px solid ${colors.asphalt}`,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '14px',
-                  }}
-                >
-                  <div
-                    style={{
-                      width: '52px',
-                      height: '52px',
-                      borderRadius: '14px',
-                      backgroundColor: colors.safetyAmber,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexShrink: 0,
-                    }}
-                  >
-                    <Package size={24} color={colors.asphalt} strokeWidth={2.2} />
-                  </div>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontFamily: 'var(--font-heading)', fontSize: '17px', fontWeight: 800, color: colors.asphalt, marginBottom: '3px' }}>
-                      Order a Truck / Ride
-                    </div>
-                    <div style={{ fontSize: '13px', color: colors.gravelGrey, lineHeight: 1.4 }}>
-                      Book tippers, flatbeds, lowbeds, or containers with upfront quotes & live tracking.
-                    </div>
-                  </div>
-                  <ChevronRight size={20} color={colors.asphalt} />
-                </button>
-
-                {/* Option 2: Register as Driver or Truck Owner */}
-                <button
-                  onClick={() => router.push('/driver?onboarding=1')}
-                  className="vagrova-card-tap"
-                  style={{
-                    width: '100%',
-                    textAlign: 'left',
-                    padding: '18px',
-                    borderRadius: '18px',
-                    backgroundColor: colors.roadWhite,
-                    border: `1.5px solid ${colors.grey200}`,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '14px',
-                  }}
-                >
-                  <div
-                    style={{
-                      width: '52px',
-                      height: '52px',
-                      borderRadius: '14px',
-                      backgroundColor: colors.asphalt,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexShrink: 0,
-                    }}
-                  >
-                    <Truck size={24} color={colors.safetyAmber} strokeWidth={2.2} />
-                  </div>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontFamily: 'var(--font-heading)', fontSize: '17px', fontWeight: 800, color: colors.asphalt, marginBottom: '3px' }}>
-                      Register as Driver / Truck Owner
-                    </div>
-                    <div style={{ fontSize: '13px', color: colors.gravelGrey, lineHeight: 1.4 }}>
-                      Verify your truck or driver license and receive haulage jobs with instant MoMo payouts.
-                    </div>
-                  </div>
-                  <ChevronRight size={20} color={colors.gravelGrey} />
-                </button>
-              </div>
-            </div>
-
-            {/* Bottom Call Dispatch Bar */}
-            <div
-              style={{
-                backgroundColor: colors.waybillPaper,
-                borderTop: `1px solid ${colors.grey200}`,
-                padding: '16px 20px',
-              }}
-            >
-              <a
-                href="tel:+233302000000"
-                className="vagrova-card-tap"
-                style={{
-                  width: '100%',
-                  height: '48px',
-                  backgroundColor: colors.asphalt,
-                  color: colors.roadWhite,
-                  borderRadius: '12px',
-                  textDecoration: 'none',
-                  fontFamily: 'var(--font-heading)',
-                  fontSize: '14px',
-                  fontWeight: 700,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '8px',
-                }}
-              >
-                <Phone size={15} color={colors.safetyAmber} />
-                <span>Call Vagrova Dispatch (+233 30 200 0000)</span>
-              </a>
-            </div>
-          </div>
+          <TandemWelcomeScreen
+            language={language}
+            onChangeLanguage={setLanguage}
+            onGetStarted={() => setScreen(authToken || customerName ? 'home' : 'auth_phone')}
+            onSignIn={() => setScreen('auth_phone')}
+            onDriverOnboarding={() => router.push('/driver?onboarding=1')}
+          />
         )}
 
         {/* ════════════════════════════════════════════════════════════════════
@@ -662,7 +484,7 @@ export default function CustomerOrderingApp() {
                 style={{ height: '28px', width: 'auto', display: 'block', mixBlendMode: 'multiply' }}
               />
               <button
-                onClick={() => setScreen('splash')}
+                onClick={() => setScreen('welcome')}
                 aria-label="Back to onboarding"
                 style={{ width: '34px', height: '34px', borderRadius: '999px', border: `1px solid ${colors.grey200}`, backgroundColor: colors.waybillPaper, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
               >
@@ -675,10 +497,10 @@ export default function CustomerOrderingApp() {
                 <Phone size={20} color={colors.asphalt} />
               </div>
 
-              <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: '26px', fontWeight: 700, color: colors.asphalt, marginBottom: '6px' }}>
+              <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: '28px', fontWeight: 900, letterSpacing: '-0.03em', color: '#084B52', lineHeight: 1.15, marginBottom: '8px' }}>
                 Sign in or create account
               </h1>
-              <p style={{ fontSize: '14px', color: colors.gravelGrey, marginBottom: '20px', lineHeight: 1.5 }}>
+              <p style={{ fontSize: '15px', fontWeight: 600, color: '#345256', marginBottom: '20px', lineHeight: 1.45 }}>
                 Returning clients: enter your phone number for OTP to access your profile &amp; orders. First-time users will set up their account after verifying.
               </p>
 
@@ -849,182 +671,59 @@ export default function CustomerOrderingApp() {
         )}
 
         {/* ════════════════════════════════════════════════════════════════════
-            SCREEN 0D: FIRST-TIME PROFILE SETUP (Individual or Company)
+            SCREEN 0D: TANDEM-STYLE 3-STEP PROFILE SETUP (First-time users)
            ════════════════════════════════════════════════════════════════════ */}
         {screen === 'auth_profile' && (
-          <div className="anim-screen-slide" style={{ flex: 1, display: 'flex', flexDirection: 'column', backgroundColor: colors.roadWhite, minHeight: '100vh' }}>
-            <div>
-              <header style={{ padding: 'max(18px, env(safe-area-inset-top)) 20px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: `1px solid ${colors.grey200}` }}>
-                <button
-                  onClick={() => setScreen('auth_otp')}
-                  aria-label="Back"
-                  style={{ width: '36px', height: '36px', borderRadius: '4px', border: `1px solid ${colors.grey200}`, backgroundColor: colors.waybillPaper, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                >
-                  <ArrowLeft size={18} />
-                </button>
-                <img src="/vagrova-logo.png" alt="Vagrova" style={{ height: '22px', width: 'auto', mixBlendMode: 'multiply' }} />
-                <span style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', fontWeight: 700, color: colors.gravelGrey }}>FIRST-TIME</span>
-              </header>
-
-              <div style={{ padding: '24px 20px' }}>
-                <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: '24px', fontWeight: 700, color: colors.asphalt, marginBottom: '6px' }}>
-                  Complete your profile
-                </h1>
-                <p style={{ fontSize: '14px', color: colors.gravelGrey, marginBottom: '18px' }}>
-                  Tell us who we are hauling for so your consignment notes are formatted properly.
-                </p>
-
-                {/* Account Type Selector */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '18px' }}>
-                  <button
-                    onClick={() => setAccountType('individual')}
-                    style={{
-                      backgroundColor: accountType === 'individual' ? colors.asphalt : colors.waybillPaper,
-                      color: accountType === 'individual' ? colors.roadWhite : colors.asphalt,
-                      border: `1.5px solid ${accountType === 'individual' ? colors.asphalt : colors.grey300}`,
-                      borderRadius: '6px',
-                      padding: '14px 12px',
-                      textAlign: 'left',
-                    }}
-                  >
-                    <User size={18} color={accountType === 'individual' ? colors.safetyAmber : colors.asphalt} style={{ marginBottom: '6px' }} />
-                    <div style={{ fontFamily: 'var(--font-heading)', fontSize: '15px', fontWeight: 700 }}>Individual</div>
-                    <div style={{ fontSize: '11px', opacity: 0.75, marginTop: '2px' }}>Personal or one-off move</div>
-                  </button>
-
-                  <button
-                    onClick={() => setAccountType('company')}
-                    style={{
-                      backgroundColor: accountType === 'company' ? colors.asphalt : colors.waybillPaper,
-                      color: accountType === 'company' ? colors.roadWhite : colors.asphalt,
-                      border: `1.5px solid ${accountType === 'company' ? colors.asphalt : colors.grey300}`,
-                      borderRadius: '6px',
-                      padding: '14px 12px',
-                      textAlign: 'left',
-                    }}
-                  >
-                    <Building2 size={18} color={accountType === 'company' ? colors.safetyAmber : colors.asphalt} style={{ marginBottom: '6px' }} />
-                    <div style={{ fontFamily: 'var(--font-heading)', fontSize: '15px', fontWeight: 700 }}>Company</div>
-                    <div style={{ fontSize: '11px', opacity: 0.75, marginTop: '2px' }}>Contractors, farms, factories</div>
-                  </button>
-                </div>
-
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: colors.gravelGrey, textTransform: 'uppercase', marginBottom: '4px' }}>
-                  Your Full Name *
-                </label>
-                <input
-                  value={customerName}
-                  onChange={(e) => {
-                    setAuthError(null);
-                    setCustomerName(e.target.value);
-                  }}
-                  placeholder="e.g. Samuel Mensah"
-                  style={{ width: '100%', height: '46px', border: `1px solid ${colors.grey300}`, borderRadius: '4px', padding: '0 12px', marginBottom: '12px' }}
-                />
-
-                {accountType === 'company' && (
-                  <div style={{ marginBottom: '12px' }}>
-                    <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: colors.gravelGrey, textTransform: 'uppercase', marginBottom: '4px' }}>
-                      Company / Business Name *
-                    </label>
-                    <input
-                      value={companyName}
-                      onChange={(e) => setCompanyName(e.target.value)}
-                      placeholder="e.g. Mensah Civil Works Ltd"
-                      style={{ width: '100%', height: '46px', border: `1px solid ${colors.grey300}`, borderRadius: '4px', padding: '0 12px' }}
-                    />
-                  </div>
-                )}
-
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: colors.gravelGrey, textTransform: 'uppercase', marginBottom: '4px' }}>
-                  Email Address (Optional)
-                </label>
-                <input
-                  type="email"
-                  value={customerEmail}
-                  onChange={(e) => setCustomerEmail(e.target.value)}
-                  placeholder="For PDF receipts & invoices (1-click unsubscribe included)"
-                  style={{ width: '100%', height: '46px', border: `1px solid ${colors.grey300}`, borderRadius: '4px', padding: '0 12px', marginBottom: '12px' }}
-                />
-
-                <label style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', fontSize: '12px', color: colors.gravelGrey, lineHeight: 1.45, cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={acceptedTermsAndAge}
-                    onChange={(e) => {
-                      setAuthError(null);
-                      setAcceptedTermsAndAge(e.target.checked);
-                    }}
-                    style={{ marginTop: '3px', flexShrink: 0 }}
-                  />
-                  <span>
-                    I confirm I am <strong>18+ years old</strong> and agree to Vagrova&apos;s{' '}
-                    <Link href="/legal?tab=terms" style={{ color: colors.asphalt, fontWeight: 700, textDecoration: 'underline' }}>Terms</Link>,{' '}
-                    <Link href="/legal?tab=privacy" style={{ color: colors.asphalt, fontWeight: 700, textDecoration: 'underline' }}>Privacy Policy</Link>, and{' '}
-                    <Link href="/legal?tab=refund" style={{ color: colors.asphalt, fontWeight: 700, textDecoration: 'underline' }}>Refund Policy</Link>.
-                  </span>
-                </label>
-
-                {authError && (
-                  <div style={{ backgroundColor: colors.redLight, color: colors.rustRed, fontSize: '13px', fontWeight: 600, padding: '10px 12px', borderRadius: '6px', marginTop: '12px' }}>
-                    {authError}
-                  </div>
-                )}
-
-                <button
-                  disabled={authLoading}
-                  onClick={async () => {
-                    if (!customerName.trim()) {
-                      setAuthError('Please enter your name to continue.');
-                      return;
-                    }
-                    if (accountType === 'company' && !companyName.trim()) {
-                      setAuthError('Please enter your company name.');
-                      return;
-                    }
-                    if (!acceptedTermsAndAge) {
-                      setAuthError('Please confirm you are 18+ and accept the Terms & Privacy Policy.');
-                      return;
-                    }
-                    setAuthLoading(true);
-                    setAuthError(null);
-                    const cleanName = customerName.trim();
-                    const cleanCompany = accountType === 'company' ? companyName.trim() : '';
-                    try {
-                      if (authToken) {
-                        await vagrovaApi.updateProfile(authToken, {
-                          name: cleanName,
-                          companyName: cleanCompany || undefined,
-                          email: customerEmail.trim() || undefined,
-                        });
-                      }
-                      if (typeof window !== 'undefined') {
-                        localStorage.setItem('vagrova_customer_name', cleanName);
-                        if (cleanCompany) {
-                          localStorage.setItem('vagrova_customer_company', cleanCompany);
-                        } else {
-                          localStorage.removeItem('vagrova_customer_company');
-                        }
-                      }
-                      setIsReturningClient(false);
-                      setScreen('home');
-                    } catch {
-                      if (typeof window !== 'undefined') {
-                        localStorage.setItem('vagrova_customer_name', cleanName);
-                      }
-                      setScreen('home');
-                    } finally {
-                      setAuthLoading(false);
-                    }
-                  }}
-                  style={{ width: '100%', height: '52px', marginTop: '18px', backgroundColor: colors.safetyAmber, color: colors.asphalt, border: 'none', borderRadius: '8px', fontFamily: 'var(--font-heading)', fontSize: '16px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', cursor: 'pointer' }}
-                >
-                  <span>{authLoading ? 'Saving Profile...' : 'Finish Setup & Start Booking'}</span>
-                  <ArrowRight size={18} />
-                </button>
-              </div>
-            </div>
-          </div>
+          <TandemProfileSetup
+            accountType={accountType}
+            setAccountType={setAccountType}
+            customerName={customerName}
+            setCustomerName={setCustomerName}
+            companyName={companyName}
+            setCompanyName={setCompanyName}
+            customerEmail={customerEmail}
+            setCustomerEmail={setCustomerEmail}
+            acceptedTermsAndAge={acceptedTermsAndAge}
+            setAcceptedTermsAndAge={setAcceptedTermsAndAge}
+            authLoading={authLoading}
+            authError={authError}
+            setAuthError={setAuthError}
+            onBackToOtp={() => setScreen('auth_phone')}
+            onComplete={async (interests) => {
+              setAuthLoading(true);
+              setAuthError(null);
+              const cleanName = customerName.trim();
+              const cleanCompany = accountType === 'company' ? companyName.trim() : '';
+              try {
+                if (authToken) {
+                  await vagrovaApi.updateProfile(authToken, {
+                    name: cleanName,
+                    companyName: cleanCompany || undefined,
+                    email: customerEmail.trim() || undefined,
+                  });
+                }
+                if (typeof window !== 'undefined') {
+                  localStorage.setItem('vagrova_customer_name', cleanName);
+                  localStorage.setItem('vagrova_haul_interests', JSON.stringify(interests));
+                  if (cleanCompany) {
+                    localStorage.setItem('vagrova_customer_company', cleanCompany);
+                  } else {
+                    localStorage.removeItem('vagrova_customer_company');
+                  }
+                }
+                setIsReturningClient(false);
+                setScreen('home');
+              } catch {
+                if (typeof window !== 'undefined') {
+                  localStorage.setItem('vagrova_customer_name', cleanName);
+                  localStorage.setItem('vagrova_haul_interests', JSON.stringify(interests));
+                }
+                setScreen('home');
+              } finally {
+                setAuthLoading(false);
+              }
+            }}
+          />
         )}
 
         {/* ════════════════════════════════════════════════════════════════════
@@ -1039,6 +738,20 @@ export default function CustomerOrderingApp() {
             onCycleLanguage={() => setLanguage(language === 'EN' ? 'TWI' : language === 'TWI' ? 'GA' : 'EN')}
             unreadNotifications={notifications.filter((n) => !n.read).length}
             onOpenNotifications={() => setNotifOpen(true)}
+            onOpenJobs={() => setScreen('jobs')}
+            onEditProfile={() => setScreen('auth_profile')}
+            onSignOut={() => {
+              if (typeof window !== 'undefined') {
+                localStorage.removeItem('vagrova_customer_token');
+                localStorage.removeItem('vagrova_customer_name');
+                localStorage.removeItem('vagrova_customer_company');
+              }
+              setAuthToken(null);
+              setCustomerName('');
+              setCompanyName('');
+              setIsReturningClient(false);
+              setScreen('welcome');
+            }}
             pickupAddress={pickupAddress}
             popularLocations={POPULAR_LOCATIONS}
             lastBooking={lastBooking}
@@ -1047,6 +760,7 @@ export default function CustomerOrderingApp() {
               setScreen('route');
             }}
             onOpenSearch={() => setScreen('route')}
+            onOpenServiceHub={() => setScreen('service_hub')}
             onSelectCategory={(cat) => {
               if (cat === 'CRANE') {
                 const craneEq = equipmentCatalog
@@ -1107,6 +821,56 @@ export default function CustomerOrderingApp() {
         {/* ════════════════════════════════════════════════════════════════════
             SCREEN 2: ROUTE ENTRY (Qargo + Bolt Style: Connected P & D)
            ════════════════════════════════════════════════════════════════════ */}
+        {screen === 'service_hub' && (
+          <ServiceHubScreen
+            customerName={customerName}
+            language={language}
+            onCycleLanguage={() => setLanguage(language === 'EN' ? 'TWI' : language === 'TWI' ? 'GA' : 'EN')}
+            onBack={() => setScreen('home')}
+            onSelectCategory={(cat) => {
+              if (cat === 'CRANE') {
+                const craneEq = equipmentCatalog
+                  .flatMap((c) => c.equipmentTypes || [])
+                  .find((e: any) => e.code === 'CRANE');
+                setSelectedEquipmentId(craneEq?.id || null);
+                setSelectedEquipmentName('Crane');
+                setServiceGroup('TRANSPORT');
+                setVehicleType('crane_truck');
+                setScreen('route');
+              } else if (cat === 'CARGO') {
+                setServiceGroup('TRANSPORT');
+                setVehicleFilter('all');
+                setScreen('vehicles');
+              } else if (cat === 'MACHINERY') {
+                const exc = equipmentCatalog
+                  .flatMap((c) => c.equipmentTypes || [])
+                  .find((e: any) => e.code === 'EXCAVATOR');
+                setSelectedEquipmentId(exc?.id || null);
+                setSelectedEquipmentName('Excavator');
+                setServiceGroup('MACHINERY');
+                setVehicleType('lowbed');
+                setScreen('machinery_request');
+              } else if (cat === 'BUS') {
+                setSelectedEquipmentId(null);
+                setSelectedEquipmentName('Bus Charter / Group Transport');
+                setServiceGroup('TRANSPORT');
+                setVehicleType('flatbed');
+                setLoadCategory('OTHER' as any);
+                setLoadDescription('Group / Staff Bus Transport');
+                setScreen('route');
+              }
+            }}
+            onEmergencyDelivery={() => {
+              setServiceGroup('TRANSPORT');
+              setVehicleType('tow_recovery');
+              setIsOversized(true);
+              setLoadCategory('MACHINERY_PARTS' as any);
+              setLoadDescription('EMERGENCY PRIORITY DISPATCH');
+              setScreen('route');
+            }}
+          />
+        )}
+
         {screen === 'route' && (
           <div className="anim-screen-slide" style={{ flex: 1, display: 'flex', flexDirection: 'column', backgroundColor: colors.roadWhite }}>
             <div style={{ padding: '14px 16px', borderBottom: `1px solid ${colors.grey200}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -1366,7 +1130,7 @@ export default function CustomerOrderingApp() {
               }}
             >
               <span>Company Quotation · Reviewed by Vagrova Booking Officer</span>
-              <span style={{ fontFamily: 'var(--font-mono)', color: colors.safetyAmber }}>GHS</span>
+              <span style={{ fontFamily: 'var(--font-mono)', color: colors.safetyAmber }}>MANUAL QUOTE</span>
             </div>
 
             <div style={{ padding: '10px 14px 4px', display: 'flex', gap: '8px', overflowX: 'auto' }}>
@@ -1405,6 +1169,7 @@ export default function CustomerOrderingApp() {
             </div>
 
             <div style={{ flex: 1, overflowY: 'auto', padding: '10px 14px', paddingBottom: '16px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '12px' }}>
               {(equipmentCatalog.length > 0
                 ? equipmentCatalog.flatMap((cat) =>
                     cat.equipmentTypes.map((eq: any) => ({ ...eq, group: cat.group })),
@@ -1448,60 +1213,66 @@ export default function CustomerOrderingApp() {
                           setScreen('load');
                         }
                       }}
+                      className="vagrova-card-tap"
                       style={{
                         width: '100%',
-                        backgroundColor: isSelected ? '#FFFDF7' : colors.roadWhite,
+                        backgroundColor: isSelected ? '#F2F9F9' : colors.roadWhite,
                         border: isSelected ? `2px solid ${colors.asphalt}` : `1px solid ${colors.grey200}`,
-                        borderRadius: '8px',
-                        padding: '12px',
-                        marginBottom: '8px',
+                        borderRadius: '16px',
+                        padding: '12px 10px',
                         display: 'flex',
+                        flexDirection: 'column',
                         alignItems: 'center',
-                        gap: '12px',
-                        textAlign: 'left',
+                        textAlign: 'center',
+                        gap: '8px',
+                        cursor: 'pointer',
                       }}
                     >
-                      <img
-                        src={
-                          eq.group === 'MACHINERY' || eq.code === 'CRANE'
-                            ? '/trucks/heavy-plant.jpg'
-                            : eq.code === 'TRAILER' || eq.code === 'CARGO_STATION'
-                            ? '/trucks/container-carrier.jpg'
-                            : '/trucks/book-truck.jpg'
-                        }
-                        alt={eq.name}
-                        style={{ width: '84px', height: '54px', objectFit: 'cover', borderRadius: '6px', flexShrink: 0 }}
-                      />
-                      <div style={{ flex: 1 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <span style={{ fontFamily: 'var(--font-heading)', fontSize: '16px', fontWeight: 700, color: colors.asphalt }}>
-                            {eq.name}
-                          </span>
-                          <span style={{ fontSize: '9px', fontWeight: 700, letterSpacing: '0.05em', backgroundColor: eq.group === 'MACHINERY' ? colors.safetyAmber : colors.grey100, color: colors.asphalt, padding: '2px 6px', borderRadius: '3px' }}>
-                            {eq.group === 'MACHINERY' ? 'MACHINERY' : 'TRANSPORT'}
-                          </span>
-                        </div>
-                        <div style={{ fontSize: '12px', color: colors.gravelGrey, marginTop: '3px' }}>
-                          Pricing: <strong>{String(eq.pricingModel || 'CUSTOM').replace('_', ' ')}</strong>
-                        </div>
+                      <div
+                        style={{
+                          width: '100%',
+                          height: '72px',
+                          borderRadius: '12px',
+                          backgroundColor: '#F7FAFA',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          padding: '6px',
+                        }}
+                      >
+                        <img
+                          src={
+                            eq.code === 'EXCAVATOR' || eq.code === 'BACKHOE' || eq.code === 'DOZER' || eq.code === 'GRADER'
+                              ? '/trucks/excavator-tile.jpg'
+                              : eq.group === 'MACHINERY' || eq.code === 'CRANE'
+                              ? '/trucks/heavy-plant.jpg'
+                              : eq.code === 'TRAILER' || eq.code === 'CARGO_STATION'
+                              ? '/trucks/container-carrier.jpg'
+                              : '/trucks/book-truck.jpg'
+                          }
+                          alt={eq.name}
+                          style={{ width: '100%', height: '100%', objectFit: 'contain', mixBlendMode: 'multiply' }}
+                        />
                       </div>
-                      <div style={{ textAlign: 'right' }}>
-                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', fontWeight: 800, color: colors.asphalt }}>
-                          {formatGhs(getRateGhs(eq).base)}
-                        </div>
-                        <div style={{ fontSize: '10px', color: colors.gravelGrey }}>
-                          {eq.pricingModel === 'DAILY'
-                            ? '/ day'
-                            : eq.pricingModel === 'HOURLY'
-                            ? `+ ${formatGhs(getRateGhs(eq).unit)}/hr`
-                            : eq.pricingModel === 'PER_KM'
-                            ? `+ ${formatGhs(getRateGhs(eq).unit)}/km`
-                            : 'Base rate'}
-                        </div>
+                      <div style={{ fontFamily: 'var(--font-heading)', fontSize: '14px', fontWeight: 800, color: '#084B52', lineHeight: 1.2 }}>
+                        {eq.name}
                       </div>
+                      <span
+                        style={{
+                          fontSize: '10.5px',
+                          fontWeight: 700,
+                          color: colors.asphalt,
+                          backgroundColor: '#EBF2F3',
+                          padding: '3px 9px',
+                          borderRadius: '999px',
+                        }}
+                      >
+                        Select →
+                      </span>
                     </button>
                   );
                 })}
+              </div>
 
               <button
                 onClick={() => setScreen('callback')}
@@ -1752,87 +1523,25 @@ export default function CustomerOrderingApp() {
             SCREEN 4: LOAD DETAILS
            ════════════════════════════════════════════════════════════════════ */}
         {screen === 'load' && (
-          <div className="anim-screen-slide" style={{ flex: 1, display: 'flex', flexDirection: 'column', paddingBottom: '84px' }}>
-            <header style={{ backgroundColor: colors.roadWhite, padding: '14px 16px', borderBottom: `1px solid ${colors.grey200}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <button onClick={() => setScreen('vehicles')} style={{ width: '36px', height: '36px', borderRadius: '4px', border: `1px solid ${colors.grey200}`, backgroundColor: colors.grey100, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <ArrowLeft size={18} />
-              </button>
-              <span style={{ fontFamily: 'var(--font-heading)', fontSize: '17px', fontWeight: 700 }}>Load Details</span>
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: colors.gravelGrey }}>STEP 3/5</span>
-            </header>
-
-            <div style={{ padding: '16px' }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
-                {LOAD_CATEGORIES.map((cat) => {
-                  const Icon = cat.icon;
-                  const active = loadCategory === cat.id;
-                  return (
-                    <button
-                      key={cat.id}
-                      onClick={() => setLoadCategory(cat.id)}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        padding: '9px 12px',
-                        borderRadius: '4px',
-                        border: `1px solid ${active ? colors.asphalt : colors.grey300}`,
-                        backgroundColor: active ? colors.asphalt : colors.roadWhite,
-                        color: active ? colors.safetyAmber : colors.asphalt,
-                        fontSize: '13px',
-                        fontWeight: 600,
-                      }}
-                    >
-                      <Icon size={15} /> {cat.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div style={{ backgroundColor: colors.roadWhite, border: `1px solid ${colors.grey200}`, borderRadius: '6px', padding: '16px', marginBottom: '14px' }}>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: colors.gravelGrey, textTransform: 'uppercase', marginBottom: '4px' }}>
-                  Estimated Weight (Tonnes)
-                </label>
-                <input
-                  type="number"
-                  value={weightTonnes}
-                  onChange={(e) => setWeightTonnes(e.target.value)}
-                  style={{ width: '100%', height: '44px', border: `1px solid ${colors.grey300}`, borderRadius: '4px', padding: '0 12px', marginBottom: '12px' }}
-                />
-
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: colors.gravelGrey, textTransform: 'uppercase', marginBottom: '4px' }}>
-                  Cargo Description
-                </label>
-                <textarea
-                  value={loadDescription}
-                  onChange={(e) => setLoadDescription(e.target.value)}
-                  rows={3}
-                  style={{ width: '100%', border: `1px solid ${colors.grey300}`, borderRadius: '4px', padding: '10px 12px' }}
-                />
-              </div>
-
-              <div style={{ backgroundColor: colors.roadWhite, border: `1px solid ${colors.grey200}`, borderRadius: '6px', padding: '16px', marginBottom: '20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                {[
-                  { label: 'Oversized or wide load', checked: isOversized, set: setIsOversized },
-                  { label: 'Loading help needed at pickup', checked: needLoadingHelp, set: setNeedLoadingHelp },
-                  { label: 'Offloading help needed at delivery', checked: needOffloadingHelp, set: setNeedOffloadingHelp },
-                  { label: 'Fragile or hazardous goods', checked: isHazardous, set: setIsHazardous },
-                ].map((opt) => (
-                  <label key={opt.label} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '14px', cursor: 'pointer' }}>
-                    <span>{opt.label}</span>
-                    <input type="checkbox" checked={opt.checked} onChange={(e) => opt.set(e.target.checked)} style={{ width: '18px', height: '18px', accentColor: colors.asphalt }} />
-                  </label>
-                ))}
-              </div>
-
-              <button
-                onClick={() => setScreen('photos')}
-                style={{ width: '100%', height: '52px', backgroundColor: colors.safetyAmber, color: colors.asphalt, border: 'none', borderRadius: '4px', fontFamily: 'var(--font-heading)', fontSize: '16px', fontWeight: 700 }}
-              >
-                Continue to Photos
-              </button>
-            </div>
-          </div>
+          <LoadDetailsWizard
+            categories={LOAD_CATEGORIES}
+            loadCategory={loadCategory}
+            setLoadCategory={setLoadCategory}
+            weightTonnes={weightTonnes}
+            setWeightTonnes={setWeightTonnes}
+            loadDescription={loadDescription}
+            setLoadDescription={setLoadDescription}
+            isOversized={isOversized}
+            setIsOversized={setIsOversized}
+            needLoadingHelp={needLoadingHelp}
+            setNeedLoadingHelp={setNeedLoadingHelp}
+            needOffloadingHelp={needOffloadingHelp}
+            setNeedOffloadingHelp={setNeedOffloadingHelp}
+            isHazardous={isHazardous}
+            setIsHazardous={setIsHazardous}
+            onBackToVehicles={() => setScreen('vehicles')}
+            onContinueToPhotos={() => setScreen('photos')}
+          />
         )}
 
         {/* ════════════════════════════════════════════════════════════════════
@@ -2047,175 +1756,88 @@ export default function CustomerOrderingApp() {
             SCREEN 6B: CATEGORY B — MACHINERY RENTAL REQUEST FORM
            ════════════════════════════════════════════════════════════════════ */}
         {screen === 'machinery_request' && (
-          <div className="anim-screen-slide" style={{ flex: 1, display: 'flex', flexDirection: 'column', backgroundColor: colors.roadWhite }}>
-            <header style={{ padding: '14px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: `1px solid ${colors.grey200}` }}>
-              <button
-                onClick={() => setScreen('home')}
-                aria-label="Back"
-                style={{ width: '36px', height: '36px', borderRadius: '6px', border: `1px solid ${colors.grey200}`, backgroundColor: colors.waybillPaper, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-              >
-                <ArrowLeft size={18} />
-              </button>
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', fontWeight: 700, color: colors.gravelGrey }}>
-                MACHINERY RENTAL REQUEST
-              </span>
-              <div style={{ width: '36px' }} />
-            </header>
-
-            <div style={{ padding: '18px', flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div>
-                <div style={{ fontSize: '11px', fontWeight: 700, color: colors.gravelGrey, textTransform: 'uppercase' }}>Selected Equipment</div>
-                <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: '24px', fontWeight: 800, color: colors.asphalt }}>
-                  {selectedEquipmentName}
-                </h1>
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: colors.gravelGrey, textTransform: 'uppercase', marginBottom: '4px' }}>Project Location</label>
-                <input value={projectLocation} onChange={(e) => setProjectLocation(e.target.value)} style={{ width: '100%', height: '42px', padding: '0 12px', borderRadius: '6px', border: `1px solid ${colors.grey200}`, backgroundColor: colors.waybillPaper }} />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: colors.gravelGrey, textTransform: 'uppercase', marginBottom: '4px' }}>Description of Work</label>
-                <textarea rows={2} value={workDescription} onChange={(e) => setWorkDescription(e.target.value)} style={{ width: '100%', padding: '10px 12px', borderRadius: '6px', border: `1px solid ${colors.grey200}`, backgroundColor: colors.waybillPaper }} />
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: colors.gravelGrey, textTransform: 'uppercase', marginBottom: '4px' }}>Start Date</label>
-                  <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} style={{ width: '100%', height: '42px', padding: '0 8px', borderRadius: '6px', border: `1px solid ${colors.grey200}`, backgroundColor: colors.waybillPaper, fontSize: '13px' }} />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: colors.gravelGrey, textTransform: 'uppercase', marginBottom: '4px' }}>Duration</label>
-                  <input type="number" min={1} value={expectedDuration} onChange={(e) => setExpectedDuration(e.target.value)} style={{ width: '100%', height: '42px', padding: '0 10px', borderRadius: '6px', border: `1px solid ${colors.grey200}`, backgroundColor: colors.waybillPaper }} />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: colors.gravelGrey, textTransform: 'uppercase', marginBottom: '4px' }}>Unit</label>
-                  <select value={durationUnit} onChange={(e) => setDurationUnit(e.target.value as any)} style={{ width: '100%', height: '42px', padding: '0 8px', borderRadius: '6px', border: `1px solid ${colors.grey200}`, backgroundColor: colors.waybillPaper, fontSize: '13px' }}>
-                    <option value="HOURS">Hours</option>
-                    <option value="DAYS">Days</option>
-                    <option value="WEEKS">Weeks</option>
-                    <option value="MONTHS">Months</option>
-                  </select>
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: colors.gravelGrey, textTransform: 'uppercase', marginBottom: '4px' }}>Working Capacity</label>
-                  <input value={workingCapacity} onChange={(e) => setWorkingCapacity(e.target.value)} style={{ width: '100%', height: '42px', padding: '0 10px', borderRadius: '6px', border: `1px solid ${colors.grey200}`, backgroundColor: colors.waybillPaper, fontSize: '13px' }} />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: colors.gravelGrey, textTransform: 'uppercase', marginBottom: '4px' }}>Fuel Arrangement</label>
-                  <select value={fuelArrangement} onChange={(e) => setFuelArrangement(e.target.value as any)} style={{ width: '100%', height: '42px', padding: '0 8px', borderRadius: '6px', border: `1px solid ${colors.grey200}`, backgroundColor: colors.waybillPaper, fontSize: '13px' }}>
-                    <option value="COMPANY_SUPPLIED">Company Supplied</option>
-                    <option value="CUSTOMER_SUPPLIED">Customer Supplied</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: colors.gravelGrey, textTransform: 'uppercase', marginBottom: '4px' }}>Site Accessibility & Terrain</label>
-                <input value={siteAccessibility} onChange={(e) => setSiteAccessibility(e.target.value)} style={{ width: '100%', height: '42px', padding: '0 12px', borderRadius: '6px', border: `1px solid ${colors.grey200}`, backgroundColor: colors.waybillPaper }} />
-              </div>
-
-              <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600 }}>
-                  <input type="checkbox" checked={operatorRequired} onChange={(e) => setOperatorRequired(e.target.checked)} />
-                  Include Certified Operator
-                </label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600 }}>
-                  <input type="checkbox" checked={transportNeeded} onChange={(e) => setTransportNeeded(e.target.checked)} />
-                  Include Lowbed Mobilisation
-                </label>
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: colors.gravelGrey, textTransform: 'uppercase', marginBottom: '4px' }}>Special Instructions</label>
-                <input value={specialInstructions} onChange={(e) => setSpecialInstructions(e.target.value)} placeholder="Safety permits, site contact, shift hours..." style={{ width: '100%', height: '42px', padding: '0 12px', borderRadius: '6px', border: `1px solid ${colors.grey200}`, backgroundColor: colors.waybillPaper }} />
-              </div>
-
-              <PriceEstimateCard
-                equipment={selectedEquipmentObj}
-                mode="MACHINERY"
-                durationValue={expectedDuration}
-                durationUnit={durationUnit}
-                includeMobilisation={transportNeeded}
-              />
-
-              <button
-                disabled={requestSubmitting}
-                onClick={async () => {
-                  if (!authToken) {
-                    setAuthError('Please verify your phone number to submit your machinery request.');
-                    setScreen('auth_phone');
-                    return;
-                  }
-                  setRequestSubmitting(true);
-                  try {
-                    const res = await vagrovaApi.createJobRequest(authToken, {
-                      serviceGroup: 'MACHINERY',
-                      equipmentTypeId: selectedEquipmentId || undefined,
-                      vehicleType: 'LOWBED',
-                      pickupAddress: projectLocation,
-                      pickupContactName: customerName || 'Site Manager',
-                      pickupContactPhone: authPhone || '+233241234567',
-                      deliveryAddress: projectLocation,
-                      deliveryContactName: customerName || 'Site Manager',
-                      deliveryContactPhone: authPhone || '+233241234567',
-                      loadCategory: 'MACHINERY_RENTAL',
-                      description: `${selectedEquipmentName}: ${workDescription}`,
-                      weightTonnes: 20,
-                      projectDetail: {
-                        projectLocation,
-                        workDescription,
-                        startDate,
-                        expectedDuration: Number(expectedDuration) || 1,
-                        durationUnit,
-                        workingCapacity,
-                        siteAccessibility,
-                        operatorRequired,
-                        fuelArrangement,
-                        transportNeeded,
-                        specialInstructions,
-                      },
-                    });
-                    saveLastBooking({
-                      equipmentId: selectedEquipmentId,
-                      equipmentName: selectedEquipmentName,
-                      serviceGroup: 'TRANSPORT',
-                      pickupAddress,
-                      deliveryAddress,
-                    });
-                    setSubmittedJobNumber(res.jobRequest.jobNumber);
-                    setScreen('request_submitted');
-                  } catch (err) {
-                    pushNotification(
-                      'Submission Failed',
-                      err instanceof Error ? err.message : 'Failed to submit machinery request.',
-                      'error',
-                    );
-                  } finally {
-                    setRequestSubmitting(false);
-                  }
-                }}
-                style={{
-                  width: '100%',
-                  height: '52px',
-                  borderRadius: '10px',
-                  backgroundColor: colors.safetyAmber,
-                  color: colors.asphalt,
-                  border: 'none',
-                  fontFamily: 'var(--font-heading)',
-                  fontSize: '16px',
-                  fontWeight: 800,
-                  marginTop: '6px',
-                }}
-              >
-                {requestSubmitting ? 'Submitting Request...' : 'Submit Machinery Request'}
-              </button>
-            </div>
-          </div>
+          <MachineryRequestWizard
+            selectedEquipmentName={selectedEquipmentName}
+            selectedEquipmentObj={selectedEquipmentObj}
+            projectLocation={projectLocation}
+            setProjectLocation={setProjectLocation}
+            workDescription={workDescription}
+            setWorkDescription={setWorkDescription}
+            startDate={startDate}
+            setStartDate={setStartDate}
+            expectedDuration={expectedDuration}
+            setExpectedDuration={setExpectedDuration}
+            durationUnit={durationUnit}
+            setDurationUnit={setDurationUnit}
+            workingCapacity={workingCapacity}
+            setWorkingCapacity={setWorkingCapacity}
+            fuelArrangement={fuelArrangement}
+            setFuelArrangement={setFuelArrangement}
+            siteAccessibility={siteAccessibility}
+            setSiteAccessibility={setSiteAccessibility}
+            operatorRequired={operatorRequired}
+            setOperatorRequired={setOperatorRequired}
+            transportNeeded={transportNeeded}
+            setTransportNeeded={setTransportNeeded}
+            specialInstructions={specialInstructions}
+            setSpecialInstructions={setSpecialInstructions}
+            submitting={requestSubmitting}
+            onBackHome={() => setScreen('home')}
+            onSubmit={async () => {
+              if (!authToken) {
+                setAuthError('Please verify your phone number to submit your machinery request.');
+                setScreen('auth_phone');
+                return;
+              }
+              setRequestSubmitting(true);
+              try {
+                const res = await vagrovaApi.createJobRequest(authToken, {
+                  serviceGroup: 'MACHINERY',
+                  equipmentTypeId: selectedEquipmentId || undefined,
+                  vehicleType: 'LOWBED',
+                  pickupAddress: projectLocation,
+                  pickupContactName: customerName || 'Site Manager',
+                  pickupContactPhone: authPhone || '+233241234567',
+                  deliveryAddress: projectLocation,
+                  deliveryContactName: customerName || 'Site Manager',
+                  deliveryContactPhone: authPhone || '+233241234567',
+                  loadCategory: 'MACHINERY_RENTAL',
+                  description: `${selectedEquipmentName}: ${workDescription}`,
+                  weightTonnes: 20,
+                  projectDetail: {
+                    projectLocation,
+                    workDescription,
+                    startDate,
+                    expectedDuration: Number(expectedDuration) || 1,
+                    durationUnit,
+                    workingCapacity,
+                    siteAccessibility,
+                    operatorRequired,
+                    fuelArrangement,
+                    transportNeeded,
+                    specialInstructions,
+                  },
+                });
+                saveLastBooking({
+                  equipmentId: selectedEquipmentId,
+                  equipmentName: selectedEquipmentName,
+                  serviceGroup: 'TRANSPORT',
+                  pickupAddress,
+                  deliveryAddress,
+                });
+                setSubmittedJobNumber(res.jobRequest.jobNumber);
+                setScreen('request_submitted');
+              } catch (err) {
+                pushNotification(
+                  'Submission Failed',
+                  err instanceof Error ? err.message : 'Failed to submit machinery request.',
+                  'error',
+                );
+              } finally {
+                setRequestSubmitting(false);
+              }
+            }}
+          />
         )}
 
         {/* ════════════════════════════════════════════════════════════════════
@@ -2656,7 +2278,7 @@ export default function CustomerOrderingApp() {
         {/* ════════════════════════════════════════════════════════════════════
             FLOATING BOTTOM NAVIGATION DOCK (Bolt / Qargo style) + CALL VAGROVA
            ════════════════════════════════════════════════════════════════════ */}
-        {(screen === 'home' || screen === 'jobs' || screen === 'callback') && (
+        {(screen === 'jobs' || screen === 'callback') && (
           <nav
             style={{
               position: 'fixed',
@@ -2679,8 +2301,8 @@ export default function CustomerOrderingApp() {
             <button
               onClick={() => setScreen('home')}
               style={{
-                backgroundColor: screen === 'home' ? 'rgba(255,255,255,0.12)' : 'transparent',
-                color: screen === 'home' ? colors.safetyAmber : 'rgba(255,255,255,0.7)',
+                backgroundColor: 'transparent',
+                color: 'rgba(255,255,255,0.7)',
                 border: 'none',
                 borderRadius: '4px',
                 padding: '8px 4px',

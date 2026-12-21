@@ -52,6 +52,17 @@ export class FinanceController {
     return this.financeService.recordExpense(user.id, dto);
   }
 
+  @Post('refunds/:paymentId')
+  @Roles(UserRole.FINANCE, UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @HttpCode(HttpStatus.OK)
+  async issueRefund(
+    @CurrentUser() user: User,
+    @Param('paymentId') paymentId: string,
+    @Body() body: { reason: string },
+  ) {
+    return this.financeService.issueCustomerRefund(user.id, paymentId, body?.reason);
+  }
+
   @Get('reports/pnl')
   @Roles(UserRole.FINANCE, UserRole.ADMIN, UserRole.SUPER_ADMIN)
   async getProfitAndLoss(

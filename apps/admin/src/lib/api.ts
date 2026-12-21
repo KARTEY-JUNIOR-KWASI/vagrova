@@ -200,12 +200,29 @@ export const adminApi = {
     });
   },
 
+  reassignAfterBreakdown(
+    jobId: string,
+    payload: { reason: string; markTruckMaintenance?: boolean },
+  ) {
+    return adminFetch<any>(`/dispatch/admin/jobs/${jobId}/reassign-breakdown`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   listAdminCustomers() {
     return adminFetch<any[]>('/auth/admin/customers');
   },
 
   listAdminPayments() {
     return adminFetch<any[]>('/payments/admin/all');
+  },
+
+  manualConfirmPayment(providerRef: string, notes: string, evidenceRef?: string) {
+    return adminFetch<any>('/payments/admin/manual-confirm', {
+      method: 'POST',
+      body: JSON.stringify({ providerRef, notes, evidenceRef }),
+    });
   },
 
   listAdminTrucks() {

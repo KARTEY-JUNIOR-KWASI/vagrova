@@ -7,6 +7,9 @@ import { adminApi } from '@/lib/api';
 
 interface UnassignedJob {
   id: string;
+  jobNumber: string;
+  status: string;
+  isOverdue?: boolean;
   customer: string;
   vehicleNeeded: string;
   weight: string;
@@ -46,13 +49,16 @@ export default function DispatchPage() {
         if (!Array.isArray(rows) || rows.length === 0) return;
         const mapped: UnassignedJob[] = rows.map((j: any) => ({
           id: j.id,
+          jobNumber: j.jobNumber || j.jobRequest?.jobNumber || j.id,
+          status: j.status || 'BOOKED',
+          isOverdue: Boolean(j.isOverdue),
           customer: j.jobRequest?.customer?.user?.name || 'Customer',
           vehicleNeeded: j.jobRequest?.vehicleType || 'FLATBED',
           weight: `${j.jobRequest?.weightTonnes ?? 20} tonnes`,
           pickup: j.jobRequest?.pickupAddress || 'Accra',
           delivery: j.jobRequest?.deliveryAddress || 'Tema',
           pickupTime: new Date(j.createdAt || Date.now()).toLocaleString(),
-          urgency: j.status === 'PENDING_DISPATCH' ? 'critical' : 'normal',
+          urgency: j.isOverdue || j.status === 'PENDING_DISPATCH' ? 'critical' : 'normal',
         }));
         setJobs(mapped);
         setSelectedJob(mapped[0]);
@@ -82,6 +88,30 @@ export default function DispatchPage() {
       }
     }
     alert(`Dispatched atomic job offer for ${selectedJob.id} to ${selectedTrucks.length} shortlisted trucks with 60s countdown!`);
+  };
+
+  const handleBreakdownReassign = async () => {
+    if (!selectedJob) return;
+    const reason = window.prompt(
+      `Enter reason for reassigning ${selectedJob.jobNumber} (e.g., Truck breakdown / Driver cancelled):`,
+    );
+    if (!reason || !reason.trim()) return;
+    const markTruckMaintenance = window.confirm(
+      'Mark the previously assigned truck as MAINTENANCE (unavailable)? Click Cancel to return it to AVAILABLE.',
+    );
+    try {
+      await adminApi.reassignAfterBreakdown(selectedJob.id, {
+        reason: reason.trim(),
+        markTruckMaintenance,
+      });
+      setJobs((prev) =>
+        prev.map((j) => (j.id === selectedJob.id ? { ...j, status: 'BOOKED' } : j)),
+      );
+      setSelectedJob((prev) => (prev ? { ...prev, status: 'BOOKED' } : prev));
+      alert(`Job ${selectedJob.jobNumber} has been reset to BOOKED for replacement dispatch.`);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to reset job for reassignment');
+    }
   };
 
   return (
@@ -120,7 +150,31 @@ export default function DispatchPage() {
               )}
               {jobs.map((job) => {
                 const isSelected = selectedJob?.id === job.id;
-                return (
+                const handleBreakdownReassign = async () => {
+    if (!selectedJob) return;
+    const reason = window.prompt(
+      `Enter reason for reassigning ${selectedJob.jobNumber} (e.g., Truck breakdown / Driver cancelled):`,
+    );
+    if (!reason || !reason.trim()) return;
+    const markTruckMaintenance = window.confirm(
+      'Mark the previously assigned truck as MAINTENANCE (unavailable)? Click Cancel to return it to AVAILABLE.',
+    );
+    try {
+      await adminApi.reassignAfterBreakdown(selectedJob.id, {
+        reason: reason.trim(),
+        markTruckMaintenance,
+      });
+      setJobs((prev) =>
+        prev.map((j) => (j.id === selectedJob.id ? { ...j, status: 'BOOKED' } : j)),
+      );
+      setSelectedJob((prev) => (prev ? { ...prev, status: 'BOOKED' } : prev));
+      alert(`Job ${selectedJob.jobNumber} has been reset to BOOKED for replacement dispatch.`);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to reset job for reassignment');
+    }
+  };
+
+  return (
                   <div
                     key={job.id}
                     onClick={() => setSelectedJob(job)}
@@ -175,11 +229,29 @@ export default function DispatchPage() {
                     {selectedJob ? `${selectedJob.id} — ${selectedJob.customer}` : 'No job selected'}
                   </div>
                 </div>
-                <div style={{ textAlign: 'right' }}>
+                <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '6px' }}>
                   <div style={{ fontSize: '11px', color: '#6B7075' }}>REQUIRED EQUIPMENT</div>
                   <div style={{ fontWeight: 700, color: '#FFC600', fontSize: '14px' }}>
                     {selectedJob ? `${selectedJob.vehicleNeeded} (${selectedJob.weight})` : '—'}
                   </div>
+                  {selectedJob && !['COMPLETED', 'CANCELLED', 'BOOKED'].includes(selectedJob.status) && (
+                    <button
+                      type="button"
+                      onClick={handleBreakdownReassign}
+                      style={{
+                        backgroundColor: '#FADBD8',
+                        color: '#87241B',
+                        border: '1px solid #F5B7B1',
+                        borderRadius: '4px',
+                        padding: '4px 10px',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Report Breakdown / Reassign
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -209,7 +281,31 @@ export default function DispatchPage() {
                 <tbody>
                   {CANDIDATE_TRUCKS.map((truck) => {
                     const isSelected = selectedTrucks.includes(truck.id);
-                    return (
+                    const handleBreakdownReassign = async () => {
+    if (!selectedJob) return;
+    const reason = window.prompt(
+      `Enter reason for reassigning ${selectedJob.jobNumber} (e.g., Truck breakdown / Driver cancelled):`,
+    );
+    if (!reason || !reason.trim()) return;
+    const markTruckMaintenance = window.confirm(
+      'Mark the previously assigned truck as MAINTENANCE (unavailable)? Click Cancel to return it to AVAILABLE.',
+    );
+    try {
+      await adminApi.reassignAfterBreakdown(selectedJob.id, {
+        reason: reason.trim(),
+        markTruckMaintenance,
+      });
+      setJobs((prev) =>
+        prev.map((j) => (j.id === selectedJob.id ? { ...j, status: 'BOOKED' } : j)),
+      );
+      setSelectedJob((prev) => (prev ? { ...prev, status: 'BOOKED' } : prev));
+      alert(`Job ${selectedJob.jobNumber} has been reset to BOOKED for replacement dispatch.`);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to reset job for reassignment');
+    }
+  };
+
+  return (
                       <tr key={truck.id} style={{ backgroundColor: isSelected ? '#FFFDF5' : undefined }}>
                         <td>
                           <input

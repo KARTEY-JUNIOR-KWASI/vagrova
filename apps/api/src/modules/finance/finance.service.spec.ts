@@ -27,6 +27,28 @@ describe('FinanceService — Commission, Payouts & Double-Entry Balance', () => 
     );
   });
 
+  it('blocks payout settlement before job is DELIVERED or COMPLETED', async () => {
+    const mockPrisma: any = {
+      job: {
+        findUnique: async () => ({
+          id: 'job-1',
+          jobNumber: 'VGJ-004819',
+          status: JobStatus.IN_TRANSIT,
+          driverId: 'prov-1',
+          quote: { totalMinorUnits: 685000n, currency: 'GHS' },
+          payouts: [],
+        }),
+      },
+    };
+
+    const service = new FinanceService(mockPrisma, { log: async () => {} } as any);
+
+    await assert.rejects(
+      () => service.settlePayout('admin-1', 'job-1', { payoutMethod: PaymentMethod.MOBILE_MONEY }),
+      BadRequestException,
+    );
+  });
+
   it('prevents duplicate confirmed payouts for the same job', async () => {
     const mockPrisma: any = {
       job: {

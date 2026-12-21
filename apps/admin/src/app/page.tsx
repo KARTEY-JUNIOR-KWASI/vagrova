@@ -18,7 +18,9 @@ const STATUS_COLORS: Record<string, { bg: string; text: string; edge: string }> 
 
 export default function DashboardPage() {
   const [recentJobs, setRecentJobs] = useState<any[]>([]);
-  const [quoteCount, setQuoteCount] = useState(0);
+  const [quoteQueue, setQuoteQueue] = useState<any[]>([]);
+  const [verificationQueue, setVerificationQueue] = useState<any[]>([]);
+  const [payments, setPayments] = useState<any[]>([]);
   const [customerCount, setCustomerCount] = useState(0);
   const [truckCount, setTruckCount] = useState(0);
   const [apiError, setApiError] = useState<string | null>(null);
@@ -28,7 +30,9 @@ export default function DashboardPage() {
     if (!token) return;
     setApiError(null);
     adminApi.listAdminJobs().then((rows) => { if (Array.isArray(rows)) setRecentJobs(rows); }).catch((e) => setApiError(e?.message || 'Unable to load jobs'));
-    adminApi.getQuotesQueue().then((rows) => { if (Array.isArray(rows)) setQuoteCount(rows.length); }).catch((e) => setApiError(e?.message || 'Unable to load quote queue'));
+    adminApi.getQuotesQueue().then((rows) => { if (Array.isArray(rows)) setQuoteQueue(rows); }).catch((e) => setApiError(e?.message || 'Unable to load quote queue'));
+    adminApi.getVerificationQueue().then((rows) => { if (Array.isArray(rows)) setVerificationQueue(rows); }).catch(() => {});
+    adminApi.listAdminPayments().then((rows) => { if (Array.isArray(rows)) setPayments(rows); }).catch(() => {});
     adminApi.listAdminCustomers().then((rows) => { if (Array.isArray(rows)) setCustomerCount(rows.length); }).catch(() => {});
     adminApi.listAdminTrucks().then((rows) => { if (Array.isArray(rows)) setTruckCount(rows.length); }).catch(() => {});
   };
@@ -39,29 +43,51 @@ export default function DashboardPage() {
     return () => clearInterval(timer);
   }, []);
 
+  const now = new Date();
+  const confirmedPayments = payments.filter((p) => p.status === 'CONFIRMED');
+  const totalRevenueGhs = confirmedPayments.reduce((sum, p) => sum + Number(p.amountMinorUnits || 0) / 100, 0);
+  const commissionGhs = totalRevenueGhs * 0.15;
+
+  const overdueCount = quoteQueue.filter(
+    (q) =>
+      q.preferredAt &&
+      new Date(q.preferredAt) < now &&
+      !['DISPATCHED', 'COMPLETED', 'CANCELLED'].includes(q.bookingStatus),
+  ).length;
+
   const ACTION_ITEMS = [
-    { label: 'New Quote Requests', count: quoteCount, color: '#FFC600', href: '/quotations' },
-    { label: 'Call-backs Waiting', count: 0, color: '#B3391B', href: '/call-center' },
-    { label: 'Providers Pending Verification', count: 0, color: '#FFC600', href: '/verification' },
-    { label: 'Jobs Without a Truck', count: recentJobs.filter((j) => !j.assignments?.length).length, color: '#B3391B', href: '/dispatch' },
-    { label: 'Documents Expiring This Week', count: 0, color: '#FFC600', href: '/vehicles' },
-    { label: 'Payments to Confirm', count: 0, color: '#FFC600', href: '/payments' },
+    {
+      label: 'New Quote Requests',
+      count: quoteQueue.filter((q) => ['SUBMITTED', 'UNDER_REVIEW', 'NEGOTIATING'].includes(q.bookingStatus)).length,
+      color: '#FFC600',
+      href: '/quotations',
+    },
+    { label: 'Overdue Bookings', count: overdueCount, color: '#B3391B', href: '/dispatch' },
+    { label: 'Providers Pending Verification', count: verificationQueue.length, color: '#FFC600', href: '/verification' },
+    {
+      label: 'Jobs Without a Truck',
+      count: recentJobs.filter((j) => !j.truckId && !['COMPLETED', 'CANCELLED'].includes(j.status)).length,
+      color: '#B3391B',
+      href: '/dispatch',
+    },
+    { label: 'Payments to Confirm', count: payments.filter((p) => p.status === 'PROCESSING').length, color: '#FFC600', href: '/payments' },
+    { label: 'Active Fleet Trucks', count: truckCount, color: '#1C5235', href: '/vehicles' },
   ];
 
   const METRICS_TODAY = [
-    { label: 'Jobs Requested', value: String(quoteCount) },
-    { label: 'Quotes Sent', value: '0' },
+    { label: 'Jobs Requested', value: String(quoteQueue.length) },
+    { label: 'Quotes Sent', value: String(quoteQueue.filter((q) => q.bookingStatus === 'QUOTED').length) },
     { label: 'Booked', value: String(recentJobs.length) },
     { label: 'Completed', value: String(recentJobs.filter((j) => j.status === 'COMPLETED').length) },
-    { label: 'Revenue (GHS)', value: '0' },
-    { label: 'Commission (GHS)', value: '0' },
+    { label: 'Revenue (GHS)', value: totalRevenueGhs.toLocaleString('en-GH', { maximumFractionDigits: 2 }) },
+    { label: 'Commission (GHS)', value: commissionGhs.toLocaleString('en-GH', { maximumFractionDigits: 2 }) },
   ];
 
   const METRICS_MONTH = [
     { label: 'Jobs Total', value: String(recentJobs.length) },
     { label: 'Completion Rate', value: recentJobs.length ? `${Math.round((recentJobs.filter((j) => j.status === 'COMPLETED').length / recentJobs.length) * 100)}%` : '0%' },
-    { label: 'Revenue (GHS)', value: '0' },
-    { label: 'Commission (GHS)', value: '0' },
+    { label: 'Revenue (GHS)', value: totalRevenueGhs.toLocaleString('en-GH', { maximumFractionDigits: 2 }) },
+    { label: 'Commission (GHS)', value: commissionGhs.toLocaleString('en-GH', { maximumFractionDigits: 2 }) },
     { label: 'Active Trucks', value: String(truckCount) },
     { label: 'Active Customers', value: String(customerCount) },
   ];
@@ -72,8 +98,8 @@ export default function DashboardPage() {
     route: `${j.jobRequest?.pickupAddress || 'Pickup'} → ${j.jobRequest?.deliveryAddress || 'Dropoff'}`,
     vehicle: j.jobRequest?.equipmentType?.name || j.jobRequest?.vehicleType || 'Truck',
     status: j.status || 'Requested',
-    driver: j.assignments?.[0]?.driver?.user?.name || '—',
-    plate: j.assignments?.[0]?.vehicle?.plateNumber || '—',
+    driver: j.driver?.user?.name || '—',
+    plate: j.truck?.plate || '—',
   }));
   return (
     <AdminShell>
@@ -108,7 +134,7 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {quoteCount > 0 && (
+        {quoteQueue.length > 0 && (
           <a
             href="/quotations"
             style={{
@@ -125,7 +151,7 @@ export default function DashboardPage() {
               fontSize: '14px',
             }}
           >
-            <span>New Order Alert: {quoteCount} customer booking request{quoteCount === 1 ? '' : 's'} waiting for review!</span>
+            <span>New Order Alert: {quoteQueue.length} customer booking request{quoteQueue.length === 1 ? '' : 's'} waiting for review!</span>
             <span>Open Quotations →</span>
           </a>
         )}

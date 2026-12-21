@@ -56,18 +56,24 @@ export class QuotesService {
       customer = await this.prisma.customer.create({ data: { userId } });
     }
 
-    const jobNumber = await this.generateJobNumber();
-
-    // Calculate preliminary pricing estimate
-    const pricingEstimate = await this.pricingService.calculateQuote({
-      vehicleType: dto.vehicleType,
-      distanceKm: 28.5, // In production, calculated via PostGIS / Google Distance Matrix
-      weightTonnes: dto.weightTonnes,
-      isOversized: dto.isOversized,
-      needLoadingHelp: dto.needLoadingHelp,
-      needOffloadingHelp: dto.needOffloadingHelp,
-      isHazardous: dto.isHazardous,
+    // Duplicate-order protection: block identical submission within 2 minutes
+    const twoMinutesAgo = new Date(Date.now() - 2 * 60 * 1000);
+    const recentDuplicate = await this.prisma.jobRequest.findFirst({
+      where: {
+        customerId: customer.id,
+        vehicleType: dto.vehicleType,
+        pickupAddress: dto.pickupAddress,
+        deliveryAddress: dto.deliveryAddress,
+        createdAt: { gte: twoMinutesAgo },
+      },
     });
+    if (recentDuplicate) {
+      throw new BadRequestException(
+        `A similar booking request (${recentDuplicate.jobNumber}) was just submitted. Please wait before submitting again.`,
+      );
+    }
+
+    const jobNumber = await this.generateJobNumber();
 
     const jobRequest = await this.prisma.jobRequest.create({
       data: {
@@ -126,29 +132,29 @@ export class QuotesService {
       include: { projectDetail: true, equipmentType: true },
     });
 
-    // Create Draft Quote
+    // Create initial REQUESTED placeholder (0 until business owner negotiates & sends manual quote)
     const validUntil = new Date(Date.now() + 48 * 60 * 60 * 1000); // 48 hours validity
     const quote = await this.prisma.quote.create({
       data: {
         jobRequestId: jobRequest.id,
         version: 1,
-        priceBreakdownJson: pricingEstimate.breakdown as any,
-        totalMinorUnits: pricingEstimate.totalMinorUnits,
-        depositMinorUnits: pricingEstimate.depositMinorUnits,
+        priceBreakdownJson: { manualQuotePending: true } as any,
+        totalMinorUnits: 0n,
+        depositMinorUnits: 0n,
         validUntil,
         status: 'REQUESTED',
         createdById: agentId || null,
       },
     });
 
-    this.logger.log(`[JOB-REQUEST] Created ${jobNumber} for customer ${userId}`);
+    this.logger.log(`[JOB-REQUEST] Created ${jobNumber} for customer ${userId} (awaiting manual quote)`);
 
     await this.auditService.log({
       actorId: agentId || userId,
       action: 'JOB_REQUEST_CREATED',
       entityName: 'JobRequest',
       entityId: jobRequest.id,
-      afterState: { jobNumber, totalEstimate: pricingEstimate.totalMinorUnits.toString() },
+      afterState: { jobNumber, pricingMode: 'MANUAL_NEGOTIATION' },
     });
 
     if (this.notificationsService) {
@@ -250,10 +256,35 @@ export class QuotesService {
     const req = await this.prisma.jobRequest.findUnique({ where: { id: jobRequestId } });
     if (!req) throw new NotFoundException('Booking request not found');
 
+    const targetOfficer = officerId || staffId;
+    if (req.assignedOfficerId && req.assignedOfficerId !== targetOfficer && !officerId) {
+      throw new BadRequestException(
+        'This request is already claimed by another Booking Officer. Pass an explicit officerId to reassign.',
+      );
+    }
+
+    // Atomic claim when unassigned so two staff cannot claim simultaneously
+    if (!req.assignedOfficerId) {
+      const claim = await this.prisma.jobRequest.updateMany({
+        where: { id: jobRequestId, assignedOfficerId: null },
+        data: {
+          assignedOfficerId: targetOfficer,
+          bookingStatus:
+            req.bookingStatus === BookingStatus.SUBMITTED
+              ? BookingStatus.UNDER_REVIEW
+              : req.bookingStatus,
+          ...(internalNotes !== undefined ? { internalNotes } : {}),
+        },
+      });
+      if (claim.count !== 1) {
+        throw new BadRequestException('This request was just claimed by another staff member.');
+      }
+    }
+
     const updated = await this.prisma.jobRequest.update({
       where: { id: jobRequestId },
       data: {
-        assignedOfficerId: officerId || staffId,
+        assignedOfficerId: targetOfficer,
         bookingStatus:
           req.bookingStatus === BookingStatus.SUBMITTED
             ? BookingStatus.UNDER_REVIEW
@@ -364,6 +395,9 @@ export class QuotesService {
       include: { createdBy: { select: { id: true, name: true } } },
     });
 
+    const previousTotalMinor = quote.totalMinorUnits.toString();
+    const previousBreakdownJson = quote.priceBreakdownJson;
+
     await this.prisma.quote.update({
       where: { id: quote.id },
       data: {
@@ -389,6 +423,10 @@ export class QuotesService {
       action: 'QUOTATION_REVISION_RECORDED',
       entityName: 'Quote',
       entityId: quote.id,
+      beforeState: {
+        totalMinorUnits: previousTotalMinor,
+        breakdown: previousBreakdownJson,
+      },
       afterState: { revision: nextRev, proposedTotalMinor: total.toString() },
     });
 
@@ -503,8 +541,12 @@ export class QuotesService {
       };
     }
 
-    if (quote.status !== 'QUOTE_SENT' && quote.status !== 'REQUESTED') {
-      throw new BadRequestException(`Quotation cannot be modified in status "${quote.status}".`);
+    if (quote.status !== 'QUOTE_SENT') {
+      throw new BadRequestException(
+        quote.status === 'REQUESTED'
+          ? 'Please wait for our dispatch team to call and send your official quotation.'
+          : `Quotation cannot be modified in status "${quote.status}".`,
+      );
     }
 
     if (new Date() > quote.validUntil) {

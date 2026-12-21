@@ -38,7 +38,8 @@ export class DispatchService {
    * Lists jobs for the Admin / Dispatcher operations console.
    */
   async listAdminJobs() {
-    return this.prisma.job.findMany({
+    const now = new Date();
+    const jobs = await this.prisma.job.findMany({
       include: {
         jobRequest: {
           include: {
@@ -60,6 +61,15 @@ export class DispatchService {
       orderBy: { createdAt: 'desc' },
       take: 50,
     });
+
+    return jobs.map((job) => ({
+      ...job,
+      isOverdue: Boolean(
+        job.jobRequest?.preferredAt &&
+          new Date(job.jobRequest.preferredAt) < now &&
+          !['COMPLETED', 'CANCELLED', 'DELIVERED'].includes(job.status),
+      ),
+    }));
   }
 
   /**
@@ -643,9 +653,24 @@ export class DispatchService {
     }
 
     const truck = await this.prisma.truck.findUnique({ where: { id: dto.truckId } });
-    if (!truck) throw new NotFoundException('Equipment/Truck not found');
-    if (truck.status !== TruckStatus.AVAILABLE) {
-      throw new ConflictException(`Equipment ${truck.plate} is currently ${truck.status} and unavailable.`);
+    if (!truck || truck.deletedAt) throw new NotFoundException('Equipment/Truck not found');
+
+    if (
+      job.jobRequest?.vehicleType &&
+      truck.type !== job.jobRequest.vehicleType
+    ) {
+      throw new BadRequestException(
+        `Equipment mismatch: job requires ${job.jobRequest.vehicleType}, but selected truck ${truck.plate} is ${truck.type}.`,
+      );
+    }
+
+    if (
+      job.jobRequest?.weightTonnes !== undefined &&
+      Number(truck.capacityTonnes) < Number(job.jobRequest.weightTonnes)
+    ) {
+      throw new BadRequestException(
+        `Capacity exceeded: job load is ${job.jobRequest.weightTonnes}t, but truck ${truck.plate} is rated for ${truck.capacityTonnes}t.`,
+      );
     }
 
     const driver = await this.prisma.provider.findUnique({
@@ -653,16 +678,9 @@ export class DispatchService {
       include: { user: true },
     });
     if (!driver) throw new NotFoundException('Driver/Operator not found');
-
-    const conflict = await this.prisma.assignment.findFirst({
-      where: {
-        status: 'ACTIVE',
-        OR: [{ truckId: dto.truckId }, { driverId: dto.driverId }],
-      },
-    });
-    if (conflict) {
-      throw new ConflictException(
-        'Selected equipment or operator already has an active conflicting assignment.',
+    if (driver.verificationStatus !== 'APPROVED') {
+      throw new ForbiddenException(
+        `Driver/Operator ${driver.user?.name || driver.id} is ${driver.verificationStatus} and must be APPROVED before dispatch.`,
       );
     }
 
@@ -670,6 +688,47 @@ export class DispatchService {
     const scheduledEnd = dto.scheduledEnd ? new Date(dto.scheduledEnd) : null;
 
     const assignment = await this.prisma.$transaction(async (tx) => {
+      // Atomic lock on the truck row so concurrent staff assignments cannot double-book
+      const truckLock = await tx.truck.updateMany({
+        where: {
+          id: dto.truckId,
+          status: TruckStatus.AVAILABLE,
+          deletedAt: null,
+        },
+        data: { status: TruckStatus.BUSY },
+      });
+      if (truckLock.count !== 1) {
+        throw new ConflictException(`Equipment ${truck.plate} is no longer available and cannot be assigned.`);
+      }
+
+      const conflict = await tx.assignment.findFirst({
+        where: {
+          status: 'ACTIVE',
+          OR: [{ truckId: dto.truckId }, { driverId: dto.driverId }],
+        },
+      });
+      if (conflict) {
+        throw new ConflictException(
+          'Selected equipment or operator already has an active conflicting assignment.',
+        );
+      }
+
+      const jobClaim = await tx.job.updateMany({
+        where: {
+          id: jobId,
+          status: { in: [JobStatus.BOOKED, JobStatus.OFFERED] },
+        },
+        data: {
+          truckId: dto.truckId,
+          driverId: dto.driverId,
+          status: JobStatus.ASSIGNED,
+          assignedAt: new Date(),
+        },
+      });
+      if (jobClaim.count !== 1) {
+        throw new ConflictException('This job is already assigned, in transit, or closed.');
+      }
+
       const created = await tx.assignment.create({
         data: {
           jobId,
@@ -681,21 +740,6 @@ export class DispatchService {
           operationalNotes: dto.operationalNotes || null,
           status: 'ACTIVE',
         },
-      });
-
-      await tx.job.update({
-        where: { id: jobId },
-        data: {
-          truckId: dto.truckId,
-          driverId: dto.driverId,
-          status: JobStatus.ASSIGNED,
-          assignedAt: new Date(),
-        },
-      });
-
-      await tx.truck.update({
-        where: { id: dto.truckId },
-        data: { status: TruckStatus.BUSY },
       });
 
       await tx.jobRequest.update({
@@ -749,6 +793,91 @@ export class DispatchService {
   }
 
   /**
+   * Preserves a customer's paid booking when an assigned driver cancels or a truck breaks down,
+   * releasing/flagging the old truck and returning the job to BOOKED for immediate replacement dispatch.
+   */
+  async reassignAfterBreakdown(
+    staffId: string,
+    jobId: string,
+    dto: { reason: string; markTruckMaintenance?: boolean },
+  ) {
+    if (!dto?.reason?.trim()) {
+      throw new BadRequestException('Reason for breakdown or driver replacement is required.');
+    }
+
+    const job = await this.prisma.job.findUnique({
+      where: { id: jobId },
+      include: { jobRequest: true },
+    });
+    if (!job) throw new NotFoundException('Job not found');
+
+    if (job.status === JobStatus.COMPLETED || job.status === JobStatus.CANCELLED) {
+      throw new BadRequestException(`Cannot reassign a job in "${job.status}" status.`);
+    }
+
+    const beforeState = {
+      status: job.status,
+      truckId: job.truckId,
+      driverId: job.driverId,
+    };
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.assignment.updateMany({
+        where: { jobId, status: 'ACTIVE' },
+        data: {
+          status: 'REASSIGNED',
+          operationalNotes: dto.reason.trim(),
+        },
+      });
+
+      if (job.truckId) {
+        await tx.truck.update({
+          where: { id: job.truckId },
+          data: {
+            status: dto.markTruckMaintenance ? TruckStatus.MAINTENANCE : TruckStatus.AVAILABLE,
+          },
+        });
+      }
+
+      const resetJob = await tx.job.update({
+        where: { id: jobId },
+        data: {
+          status: JobStatus.BOOKED,
+          truckId: null,
+          driverId: null,
+        },
+      });
+
+      await tx.jobRequest.update({
+        where: { id: job.jobRequestId },
+        data: { bookingStatus: BookingStatus.PAID },
+      });
+
+      return resetJob;
+    });
+
+    await this.auditService.log({
+      actorId: staffId,
+      action: 'JOB_RESET_FOR_REASSIGNMENT',
+      entityName: 'Job',
+      entityId: jobId,
+      beforeState,
+      afterState: {
+        status: updated.status,
+        reason: dto.reason.trim(),
+        markTruckMaintenance: Boolean(dto.markTruckMaintenance),
+      },
+    });
+
+    return {
+      success: true,
+      jobId: updated.id,
+      jobNumber: updated.jobNumber,
+      status: updated.status,
+    };
+  }
+
+  /**
    * Returns assignments belonging ONLY to the authenticated driver/operator,
    * stripping all customer financial/negotiation details.
    */
@@ -791,6 +920,7 @@ export class DispatchService {
    */
   async updateRentalProgress(
     actorId: string,
+    actorRole: UserRole,
     jobId: string,
     dto: {
       status: RentalStatus;
@@ -803,6 +933,28 @@ export class DispatchService {
       include: { job: true },
     });
     if (!rental) throw new NotFoundException('Rental record not found for this job');
+
+    if (actorRole === UserRole.DRIVER) {
+      const provider = await this.prisma.provider.findUnique({ where: { userId: actorId } });
+      if (!provider || rental.job.driverId !== provider.id) {
+        throw new ForbiddenException('You are not the assigned operator for this rental.');
+      }
+    }
+
+    const ALLOWED_RENTAL_TRANSITIONS: Partial<Record<RentalStatus, RentalStatus[]>> = {
+      [RentalStatus.SCHEDULED]: [RentalStatus.MOBILIZING],
+      [RentalStatus.MOBILIZING]: [RentalStatus.ON_SITE],
+      [RentalStatus.ON_SITE]: [RentalStatus.WORKING],
+      [RentalStatus.WORKING]: [RentalStatus.COMPLETED],
+      [RentalStatus.COMPLETED]: [RentalStatus.RETURNED],
+    };
+
+    const allowedNext = ALLOWED_RENTAL_TRANSITIONS[rental.status] || [];
+    if (!allowedNext.includes(dto.status)) {
+      throw new BadRequestException(
+        `Invalid rental transition: cannot move from "${rental.status}" to "${dto.status}".`,
+      );
+    }
 
     const now = new Date();
     const updated = await this.prisma.rentalRecord.update({
