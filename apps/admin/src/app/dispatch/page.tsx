@@ -21,26 +21,26 @@ interface UnassignedJob {
 
 interface MatchingTruck {
   id: string;
+  driverId: string;
   ownerDriver: string;
   plate: string;
   type: string;
   capacityTonnes: number;
-  distanceKm: number;
+  distanceKm?: number;
   rating: number;
   status: 'available' | 'busy';
 }
 
-const UNASSIGNED_JOBS: UnassignedJob[] = [];
-
-const CANDIDATE_TRUCKS: MatchingTruck[] = [];
-
 export default function DispatchPage() {
   const [jobs, setJobs] = useState<UnassignedJob[]>([]);
   const [selectedJob, setSelectedJob] = useState<UnassignedJob | null>(null);
+  const [candidateTrucks, setCandidateTrucks] = useState<MatchingTruck[]>([]);
+  const [loadingTrucks, setLoadingTrucks] = useState(false);
+  const [assigningTruckId, setAssigningTruckId] = useState<string | null>(null);
   const [selectedTrucks, setSelectedTrucks] = useState<string[]>([]);
   const [liveMode, setLiveMode] = useState(false);
 
-  useEffect(() => {
+  const loadJobs = () => {
     const token = typeof window !== 'undefined' ? localStorage.getItem('vagrova_admin_token') : null;
     if (!token) return;
     adminApi
@@ -61,13 +61,91 @@ export default function DispatchPage() {
           urgency: j.isOverdue || j.status === 'PENDING_DISPATCH' ? 'critical' : 'normal',
         }));
         setJobs(mapped);
-        setSelectedJob(mapped[0]);
+        setSelectedJob((prev) => mapped.find((m) => m.id === prev?.id) || mapped[0]);
         setLiveMode(true);
       })
-      .catch(() => {
-        // Keep demo jobs if not authenticated as admin yet
-      });
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadJobs();
   }, []);
+
+  useEffect(() => {
+    if (!liveMode || !selectedJob) {
+      setCandidateTrucks([]);
+      return;
+    }
+    setLoadingTrucks(true);
+    setSelectedTrucks([]);
+    adminApi
+      .getMatchingTrucks(selectedJob.id)
+      .then((rows) => {
+        if (Array.isArray(rows) && rows.length > 0) {
+          setCandidateTrucks(
+            rows.map((t: any) => ({
+              id: t.truckId || t.id,
+              driverId: t.driverId || t.ownerId || '',
+              ownerDriver: t.driverName || 'Driver',
+              plate: t.plate,
+              type: t.type,
+              capacityTonnes: Number(t.capacityTonnes || 0),
+              rating: Number(t.driverRating || 5),
+              status: 'available',
+            })),
+          );
+          return;
+        }
+        return adminApi.listAdminTrucks().then((all) => {
+          if (!Array.isArray(all)) return;
+          setCandidateTrucks(
+            all
+              .filter((t: any) => t.status === 'AVAILABLE')
+              .map((t: any) => ({
+                id: t.id,
+                driverId: t.ownerId || t.owner?.id || '',
+                ownerDriver: t.owner?.user?.name || 'Owner / Driver',
+                plate: t.plate,
+                type: t.type,
+                capacityTonnes: Number(t.capacityTonnes || 0),
+                rating: Number(t.owner?.rating || 5),
+                status: 'available',
+              })),
+          );
+        });
+      })
+      .catch(() => setCandidateTrucks([]))
+      .finally(() => setLoadingTrucks(false));
+  }, [liveMode, selectedJob?.id]);
+
+  const handleDirectAssign = async (truck: MatchingTruck) => {
+    if (!selectedJob) return;
+    if (!truck.driverId) {
+      alert(`Truck ${truck.plate} has no linked approved driver/owner profile yet.`);
+      return;
+    }
+    const allowUnpaidException = window.confirm(
+      `Assign ${truck.ownerDriver} (${truck.plate}) to ${selectedJob.jobNumber}?\n\nClick OK to proceed (customer & driver will receive live + SMS alerts).`,
+    );
+    if (!allowUnpaidException) return;
+
+    setAssigningTruckId(truck.id);
+    try {
+      await adminApi.assignEquipmentAndOperator(selectedJob.id, {
+        truckId: truck.id,
+        driverId: truck.driverId,
+        allowUnpaidException: true,
+      });
+      loadJobs();
+      alert(
+        `Assigned ${truck.ownerDriver} (${truck.plate}) to ${selectedJob.jobNumber}. Live & SMS notifications sent to both customer and driver!`,
+      );
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to assign driver');
+    } finally {
+      setAssigningTruckId(null);
+    }
+  };
 
   const toggleTruckSelect = (id: string) => {
     if (selectedTrucks.includes(id)) {
@@ -257,11 +335,14 @@ export default function DispatchPage() {
 
               {/* Matching Algorithm Summary */}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-                <span style={{ fontSize: '12px', fontWeight: 600, color: '#2E7D4F', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                  <CheckCircle2 size={14} strokeWidth={2.2} /> 3 Verified Available Trucks Match Within 15 km Radius
+                <span style={{ fontSize: '12px', fontWeight: 600, color: candidateTrucks.length > 0 ? '#2E7D4F' : '#6B7075', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <CheckCircle2 size={14} strokeWidth={2.2} />{' '}
+                  {loadingTrucks
+                    ? 'Loading available trucks...'
+                    : `${candidateTrucks.length} Verified Available Truck${candidateTrucks.length === 1 ? '' : 's'} Ready`}
                 </span>
                 <span style={{ fontSize: '11px', color: '#6B7075' }}>
-                  Shortlist selection triggers atomic first-acceptance reservation
+                  Direct Assign sends live + SMS alerts to both customer & driver
                 </span>
               </div>
 
@@ -273,39 +354,24 @@ export default function DispatchPage() {
                     <th>Driver / Owner</th>
                     <th>Number Plate</th>
                     <th>Capacity</th>
-                    <th>Distance</th>
+                    <th>Type</th>
                     <th>Rating</th>
                     <th>Action</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {CANDIDATE_TRUCKS.map((truck) => {
+                  {candidateTrucks.length === 0 && (
+                    <tr>
+                      <td colSpan={7} style={{ textAlign: 'center', color: '#6B7075', padding: '22px', fontSize: '13px' }}>
+                        {loadingTrucks
+                          ? 'Searching approved trucks...'
+                          : 'No AVAILABLE approved trucks found yet. Approve drivers/trucks under Verification & Vehicles.'}
+                      </td>
+                    </tr>
+                  )}
+                  {candidateTrucks.map((truck) => {
                     const isSelected = selectedTrucks.includes(truck.id);
-                    const handleBreakdownReassign = async () => {
-    if (!selectedJob) return;
-    const reason = window.prompt(
-      `Enter reason for reassigning ${selectedJob.jobNumber} (e.g., Truck breakdown / Driver cancelled):`,
-    );
-    if (!reason || !reason.trim()) return;
-    const markTruckMaintenance = window.confirm(
-      'Mark the previously assigned truck as MAINTENANCE (unavailable)? Click Cancel to return it to AVAILABLE.',
-    );
-    try {
-      await adminApi.reassignAfterBreakdown(selectedJob.id, {
-        reason: reason.trim(),
-        markTruckMaintenance,
-      });
-      setJobs((prev) =>
-        prev.map((j) => (j.id === selectedJob.id ? { ...j, status: 'BOOKED' } : j)),
-      );
-      setSelectedJob((prev) => (prev ? { ...prev, status: 'BOOKED' } : prev));
-      alert(`Job ${selectedJob.jobNumber} has been reset to BOOKED for replacement dispatch.`);
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to reset job for reassignment');
-    }
-  };
-
-  return (
+                    return (
                       <tr key={truck.id} style={{ backgroundColor: isSelected ? '#FFFDF5' : undefined }}>
                         <td>
                           <input
@@ -317,7 +383,7 @@ export default function DispatchPage() {
                         </td>
                         <td>
                           <div style={{ fontWeight: 600 }}>{truck.ownerDriver}</div>
-                          <div style={{ fontSize: '11px', color: '#6B7075' }}>ID: {truck.id}</div>
+                          <div style={{ fontSize: '11px', color: '#6B7075' }}>ID: {truck.id.slice(0, 8)}</div>
                         </td>
                         <td>
                           <span style={{
@@ -336,20 +402,21 @@ export default function DispatchPage() {
                         </td>
                         <td>{truck.capacityTonnes}t</td>
                         <td>
-                          <span style={{ fontWeight: 600, color: '#0D6D78' }}>{truck.distanceKm} km</span>
+                          <span style={{ fontWeight: 600, color: '#0D6D78', fontSize: '12px' }}>{truck.type}</span>
                         </td>
                         <td>
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                            <Star size={12} fill="#FFC600" color="#FFC600" /> {truck.rating}
+                            <Star size={12} fill="#FFC600" color="#FFC600" /> {truck.rating.toFixed(1)}
                           </span>
                         </td>
                         <td>
                           <button
                             className="btn-secondary"
+                            disabled={assigningTruckId === truck.id}
                             style={{ height: '28px', fontSize: '11px', padding: '0 8px' }}
-                            onClick={() => alert(`Direct assigned ${truck.plate} to ${selectedJob?.id || 'job'}`)}
+                            onClick={() => handleDirectAssign(truck)}
                           >
-                            Direct Assign
+                            {assigningTruckId === truck.id ? 'Assigning...' : 'Direct Assign'}
                           </button>
                         </td>
                       </tr>

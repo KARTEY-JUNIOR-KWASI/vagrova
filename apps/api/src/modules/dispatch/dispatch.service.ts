@@ -10,6 +10,7 @@ import {
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { AuditService } from '@/modules/audit/audit.service';
 import { TrackingGateway } from '@/modules/tracking/tracking.gateway';
+import { NotificationsService } from '@/modules/notifications/notifications.service';
 import { BroadcastOffersDto } from './dto/broadcast-offers.dto';
 import { RespondOfferDto, OfferResponseAction } from './dto/respond-offer.dto';
 import { AdvanceTripStepDto } from './dto/advance-trip-step.dto';
@@ -32,6 +33,7 @@ export class DispatchService {
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
     @Optional() private readonly trackingGateway?: TrackingGateway,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
 
   /**
@@ -113,6 +115,7 @@ export class DispatchService {
       const activeDriver = t.assignments[0]?.driver || t.owner;
       return {
         truckId: t.id,
+        driverId: activeDriver.id,
         plate: t.plate,
         type: t.type,
         makeModel: `${t.make} ${t.model} (${t.year})`,
@@ -635,7 +638,13 @@ export class DispatchService {
     const job = await this.prisma.job.findUnique({
       where: { id: jobId },
       include: {
-        jobRequest: { include: { equipmentType: true, projectDetail: true } },
+        jobRequest: {
+          include: {
+            equipmentType: true,
+            projectDetail: true,
+            customer: { include: { user: true } },
+          },
+        },
         payments: true,
       },
     });
@@ -774,6 +783,37 @@ export class DispatchService {
         scheduledStart,
         operationalNotes: dto.operationalNotes || job.jobRequest.description,
       });
+    }
+
+    // Broadcast live status update so the customer's app updates immediately
+    if (this.trackingGateway) {
+      this.trackingGateway.emitJobStatusUpdate(job.id, {
+        jobId: job.id,
+        jobNumber: job.jobNumber,
+        status: JobStatus.ASSIGNED,
+        driverName: driver.user?.name || 'Assigned Driver',
+        driverPhone: driver.user?.phone || undefined,
+        truckPlate: truck.plate,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+
+    // Send SMS alerts to both customer and driver
+    if (this.notificationsService) {
+      const customerPhone = job.jobRequest.customer?.user?.phone;
+      if (customerPhone) {
+        await this.notificationsService.sendSms(
+          customerPhone,
+          `Vagrova: Driver ${driver.user?.name || ''} (${truck.plate}) has been assigned to Job ${job.jobNumber}. Call: ${driver.user?.phone || 'via app'}.`,
+        );
+      }
+      if (driver.user?.phone) {
+        const pickup = job.jobRequest.projectDetail?.projectLocation || job.jobRequest.pickupAddress;
+        await this.notificationsService.sendSms(
+          driver.user.phone,
+          `Vagrova Dispatch: You are assigned Job ${job.jobNumber} (${truck.plate}) at ${pickup}. Open your app for trip details.`,
+        );
+      }
     }
 
     await this.auditService.log({
