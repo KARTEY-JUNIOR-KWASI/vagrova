@@ -4,9 +4,12 @@ import { AuditService } from '@/modules/audit/audit.service';
 import { StorageService } from '@/modules/storage/storage.service';
 import { NotificationsService } from '@/modules/notifications/notifications.service';
 import { BookingStatus, InvoiceKind, InvoiceStatus, User, UserRole } from '@prisma/client';
-import PDFDocument from 'pdfkit';
 import * as fs from 'fs';
 import * as path from 'path';
+
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const PDFKitModule = require('pdfkit');
+const PDFDocument = PDFKitModule.default || PDFKitModule;
 
 const STAFF_ROLES: UserRole[] = [
   UserRole.ADMIN,

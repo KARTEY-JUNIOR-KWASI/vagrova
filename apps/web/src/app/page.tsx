@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -374,10 +374,20 @@ export default function CustomerOrderingApp() {
   const [needOffloadingHelp, setNeedOffloadingHelp] = useState(true);
   const [isHazardous, setIsHazardous] = useState(false);
 
-  const [photos, setPhotos] = useState([
-    { id: '1', name: 'excavator_front_side.jpg', size: '1.4 MB' },
-    { id: '2', name: 'loading_access_road.jpg', size: '2.1 MB' },
-  ]);
+  interface AttachedPhoto {
+    id: string;
+    name: string;
+    size: string;
+    file?: File;
+    previewUrl?: string;
+    fileKey?: string;
+    status: 'uploading' | 'uploaded' | 'queued' | 'error';
+    error?: string;
+  }
+
+  const [photos, setPhotos] = useState<AttachedPhoto[]>([]);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
 
   const [paymentMethod, setPaymentMethod] = useState<'momo' | 'bank' | 'cash'>('momo');
   const [momoNetwork, setMomoNetwork] = useState<'MTN MoMo' | 'Telecel Cash' | 'AT Money'>('MTN MoMo');
@@ -390,12 +400,67 @@ export default function CustomerOrderingApp() {
     setDeliveryAddress(temp);
   };
 
-  const handleAddPhoto = () => {
-    if (photos.length >= 8) return;
-    setPhotos([
-      ...photos,
-      { id: String(Date.now()), name: `load_photo_${photos.length + 1}.jpg`, size: '1.5 MB' },
-    ]);
+  const handlePhotoFilesSelected = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    const remaining = Math.max(0, 8 - photos.length);
+    const selected = Array.from(fileList).slice(0, remaining);
+
+    for (const file of selected) {
+      if (!file.type.startsWith('image/')) {
+        pushNotification('Unsupported File', `${file.name} is not an image file.`, 'error');
+        continue;
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        pushNotification('File Too Large', `${file.name} exceeds the 10 MB limit.`, 'error');
+        continue;
+      }
+
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const previewUrl = URL.createObjectURL(file);
+      const sizeLabel =
+        file.size >= 1024 * 1024
+          ? `${(file.size / (1024 * 1024)).toFixed(2)} MB`
+          : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+
+      if (!authToken) {
+        setPhotos((prev) => [
+          ...prev,
+          { id, name: file.name, size: sizeLabel, file, previewUrl, status: 'queued' },
+        ]);
+        continue;
+      }
+
+      setPhotos((prev) => [
+        ...prev,
+        { id, name: file.name, size: sizeLabel, file, previewUrl, status: 'uploading' },
+      ]);
+
+      try {
+        const uploaded = await vagrovaApi.uploadFile(authToken, file, 'cargo');
+        setPhotos((prev) =>
+          prev.map((p) =>
+            p.id === id ? { ...p, fileKey: uploaded.fileKey, status: 'uploaded' } : p,
+          ),
+        );
+      } catch (err) {
+        setPhotos((prev) =>
+          prev.map((p) =>
+            p.id === id
+              ? {
+                  ...p,
+                  status: 'error',
+                  error: err instanceof Error ? err.message : 'Upload failed',
+                }
+              : p,
+          ),
+        );
+        pushNotification(
+          'Photo Upload Failed',
+          err instanceof Error ? err.message : `Could not upload ${file.name}.`,
+          'error',
+        );
+      }
+    }
   };
 
   return (
@@ -1562,11 +1627,44 @@ export default function CustomerOrderingApp() {
                 Show the whole load and where the truck must reach. Uploads compress automatically and resume if data drops.
               </p>
 
+              <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  handlePhotoFilesSelected(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+              <input
+                ref={galleryInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  handlePhotoFilesSelected(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '14px' }}>
-                <button onClick={handleAddPhoto} style={{ height: '50px', backgroundColor: colors.asphalt, color: colors.roadWhite, border: 'none', borderRadius: '4px', fontSize: '14px', fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+                <button
+                  type="button"
+                  disabled={photos.length >= 8}
+                  onClick={() => cameraInputRef.current?.click()}
+                  style={{ height: '50px', backgroundColor: colors.asphalt, color: colors.roadWhite, border: 'none', borderRadius: '4px', fontSize: '14px', fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px', opacity: photos.length >= 8 ? 0.5 : 1, cursor: 'pointer' }}
+                >
                   <Camera size={16} /> Take Photo
                 </button>
-                <button onClick={handleAddPhoto} style={{ height: '50px', backgroundColor: colors.roadWhite, color: colors.asphalt, border: `1px solid ${colors.grey300}`, borderRadius: '4px', fontSize: '14px', fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+                <button
+                  type="button"
+                  disabled={photos.length >= 8}
+                  onClick={() => galleryInputRef.current?.click()}
+                  style={{ height: '50px', backgroundColor: colors.roadWhite, color: colors.asphalt, border: `1px solid ${colors.grey300}`, borderRadius: '4px', fontSize: '14px', fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px', opacity: photos.length >= 8 ? 0.5 : 1, cursor: 'pointer' }}
+                >
                   <Upload size={16} /> Gallery
                 </button>
               </div>
@@ -1575,20 +1673,61 @@ export default function CustomerOrderingApp() {
                 <div style={{ fontSize: '11px', fontWeight: 700, color: colors.gravelGrey, textTransform: 'uppercase', marginBottom: '8px' }}>
                   Attached ({photos.length}/8)
                 </div>
-                {photos.map((p) => (
-                  <div key={p.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '9px 6px', borderBottom: `1px solid ${colors.grey100}` }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                      <Layers size={16} color={colors.gravelGrey} />
-                      <div>
-                        <div style={{ fontSize: '14px', fontWeight: 500 }}>{p.name}</div>
-                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: colors.weighbridgeGreen }}>{p.size} · Uploaded</div>
-                      </div>
-                    </div>
-                    <button onClick={() => setPhotos(photos.filter((x) => x.id !== p.id))} style={{ background: 'none', border: 'none', color: colors.rustRed }}>
-                      <X size={16} />
-                    </button>
+                {photos.length === 0 ? (
+                  <div style={{ fontSize: '12.5px', color: colors.gravelGrey, padding: '12px 4px', textAlign: 'center' }}>
+                    No photos attached yet. Tap Take Photo or Gallery to add real evidence photos.
                   </div>
-                ))}
+                ) : (
+                  photos.map((p) => (
+                    <div key={p.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '9px 6px', borderBottom: `1px solid ${colors.grey100}` }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                        {p.previewUrl ? (
+                          <img
+                            src={p.previewUrl}
+                            alt={p.name}
+                            style={{ width: '40px', height: '40px', objectFit: 'cover', borderRadius: '4px', border: `1px solid ${colors.grey200}`, flexShrink: 0 }}
+                          />
+                        ) : (
+                          <Layers size={16} color={colors.gravelGrey} />
+                        )}
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: '13.5px', fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.name}</div>
+                          <div
+                            style={{
+                              fontFamily: 'var(--font-mono)',
+                              fontSize: '11px',
+                              color:
+                                p.status === 'error'
+                                  ? colors.rustRed
+                                  : p.status === 'uploading'
+                                    ? colors.gravelGrey
+                                    : colors.weighbridgeGreen,
+                            }}
+                          >
+                            {p.size} ·{' '}
+                            {p.status === 'uploading'
+                              ? 'Uploading...'
+                              : p.status === 'uploaded'
+                                ? 'Uploaded'
+                                : p.status === 'queued'
+                                  ? 'Ready (uploads on submit)'
+                                  : p.error || 'Failed'}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (p.previewUrl) URL.revokeObjectURL(p.previewUrl);
+                          setPhotos(photos.filter((x) => x.id !== p.id));
+                        }}
+                        style={{ background: 'none', border: 'none', color: colors.rustRed, cursor: 'pointer' }}
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+                  ))
+                )}
               </div>
 
               <PriceEstimateCard
@@ -1608,6 +1747,16 @@ export default function CustomerOrderingApp() {
                   }
                   setRequestSubmitting(true);
                   try {
+                    const photoKeys: string[] = [];
+                    for (const p of photos) {
+                      if (p.fileKey) {
+                        photoKeys.push(p.fileKey);
+                      } else if (p.file && p.status !== 'error') {
+                        const uploaded = await vagrovaApi.uploadFile(authToken, p.file, 'cargo');
+                        photoKeys.push(uploaded.fileKey);
+                      }
+                    }
+
                     const res = await vagrovaApi.createJobRequest(authToken, {
                       serviceGroup: 'TRANSPORT',
                       equipmentTypeId: selectedEquipmentId || undefined,
@@ -1625,6 +1774,7 @@ export default function CustomerOrderingApp() {
                       needLoadingHelp,
                       needOffloadingHelp,
                       isHazardous,
+                      ...(photoKeys.length > 0 ? { photoKeys } : {}),
                     });
                     saveLastBooking({
                       equipmentId: selectedEquipmentId,

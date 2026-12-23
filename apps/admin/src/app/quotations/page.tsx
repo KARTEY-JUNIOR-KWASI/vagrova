@@ -201,19 +201,21 @@ export default function QuotationsPage() {
       alert(`Official Quotation GHS ${totalGhs.toLocaleString()} sent to customer (demo mode).`);
       return;
     }
+    const breakdown = [
+      { code: 'TRANSPORT', name: 'Transport Charge', amountMinorUnits: String(Math.round((Number(transportGhs) || 0) * 100)) },
+      { code: 'RENTAL', name: 'Machinery / Vehicle Rental', amountMinorUnits: String(Math.round((Number(rentalGhs) || 0) * 100)) },
+      { code: 'LOADING', name: 'Loading & Offloading', amountMinorUnits: String(Math.round((Number(loadingGhs) || 0) * 100)) },
+      { code: 'MOBILISATION', name: 'Mobilisation / Demobilisation', amountMinorUnits: String(Math.round((Number(mobilisationGhs) || 0) * 100)) },
+      { code: 'OPERATIONAL', name: 'Operational / Fuel', amountMinorUnits: String(Math.round((Number(operationalGhs) || 0) * 100)) },
+    ].filter((item) => Number(item.amountMinorUnits) > 0);
+
     try {
       await adminApi.sendOfficialQuote(selected.id, {
         totalMinorUnits: totalMinor,
         depositMinorUnits: depositMinor,
-        breakdown: {
-          transportGhs,
-          rentalGhs,
-          loadingGhs,
-          mobilisationGhs,
-          operationalGhs,
-          negotiationNotes,
-        },
+        breakdown,
         validityHours: 48,
+        notes: negotiationNotes.trim() || undefined,
       });
       loadQueue();
       alert(`Official Quotation sent for ${selected.jobNumber}.`);

@@ -165,8 +165,9 @@ export const adminApi = {
     payload: {
       totalMinorUnits: string;
       depositMinorUnits: string;
-      breakdown: Record<string, any>;
+      breakdown: Array<{ code: string; name: string; amountMinorUnits: string }>;
       validityHours?: number;
+      notes?: string;
     },
   ) {
     return adminFetch<any>(`/quotes/admin/requests/${jobRequestId}/send`, {
