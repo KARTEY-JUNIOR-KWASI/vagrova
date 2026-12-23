@@ -103,7 +103,7 @@ export class NotificationsService {
           this.reportDeliveryFailure(msg);
           return;
         }
-        this.logger.log(`[SMSONLINE] Dispatched SMS to ${destination} (sender=${sender})`);
+        this.logger.log(`[SMSONLINE] Response for ${destination} (sender=${sender}): ${JSON.stringify(body)}`);
         return;
       } catch (err) {
         const msg = `[SMSONLINE] Network error sending to ${destination}: ${err instanceof Error ? err.message : String(err)}`;
