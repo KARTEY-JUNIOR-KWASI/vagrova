@@ -343,6 +343,14 @@ export default function CustomerOrderingApp() {
       }
     });
 
+    socket.on('arrivingSoon', (payload: { message?: string; etaMinutes?: number }) => {
+      pushNotification(
+        `Arriving in ~${payload?.etaMinutes ?? 2} min`,
+        payload?.message || 'Your assigned truck is almost at your location. Please get ready.',
+        'warning',
+      );
+    });
+
     return () => {
       socket.disconnect();
     };

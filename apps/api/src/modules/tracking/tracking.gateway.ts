@@ -8,11 +8,12 @@ import {
   ConnectedSocket,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
-import { Logger } from '@nestjs/common';
+import { Logger, Optional } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '@/common/prisma/prisma.service';
+import { NotificationsService } from '@/modules/notifications/notifications.service';
 import { getJwtSecret } from '@/common/config/security.config';
-import { UserRole } from '@prisma/client';
+import { JobStatus, UserRole } from '@prisma/client';
 
 const STAFF_ROLES: UserRole[] = [
   UserRole.ADMIN,
@@ -31,11 +32,24 @@ export class TrackingGateway implements OnGatewayConnection, OnGatewayDisconnect
   server!: Server;
 
   private readonly logger = new Logger(TrackingGateway.name);
+  private readonly arrivalAlertsSent = new Set<string>();
 
   constructor(
     private readonly jwtService: JwtService,
     private readonly prisma: PrismaService,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
+
+  private haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+    const toRad = (deg: number) => (deg * Math.PI) / 180;
+    const R = 6371;
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(a));
+  }
 
   async handleConnection(client: Socket) {
     try {
@@ -142,7 +156,15 @@ export class TrackingGateway implements OnGatewayConnection, OnGatewayDisconnect
 
     const job = await this.prisma.job.findUnique({
       where: { id: data.jobId },
-      include: { driver: true, truck: { include: { owner: true } } },
+      include: {
+        driver: true,
+        truck: { include: { owner: true } },
+        jobRequest: {
+          include: {
+            customer: { include: { user: true } },
+          },
+        },
+      },
     });
 
     if (!job) return;
@@ -166,6 +188,61 @@ export class TrackingGateway implements OnGatewayConnection, OnGatewayDisconnect
       speed: data.speed,
       updatedAt: new Date(),
     });
+
+    // Check ETA and send a one-time 2-minute arrival notification (WS + SMS)
+    const isHeadingToPickup = job.status === JobStatus.HEADING_TO_PICKUP;
+    const isInTransit = job.status === JobStatus.IN_TRANSIT;
+    if (isHeadingToPickup || isInTransit) {
+      const targetLat = isHeadingToPickup
+        ? job.jobRequest.pickupLatitude
+        : job.jobRequest.deliveryLatitude;
+      const targetLng = isHeadingToPickup
+        ? job.jobRequest.pickupLongitude
+        : job.jobRequest.deliveryLongitude;
+
+      if (targetLat != null && targetLng != null) {
+        const distanceKm = this.haversineKm(
+          data.latitude,
+          data.longitude,
+          Number(targetLat),
+          Number(targetLng),
+        );
+        const effectiveSpeedKmh = data.speed && data.speed > 5 ? data.speed : 35;
+        const etaMinutes = (distanceKm / effectiveSpeedKmh) * 60;
+        const alertKey = `${job.id}:${isHeadingToPickup ? 'PICKUP' : 'DELIVERY'}`;
+
+        if (etaMinutes <= 2 && !this.arrivalAlertsSent.has(alertKey)) {
+          this.arrivalAlertsSent.add(alertKey);
+          const roundedEta = Math.max(1, Math.round(etaMinutes));
+          const destinationLabel = isHeadingToPickup
+            ? job.jobRequest.pickupAddress
+            : job.jobRequest.deliveryAddress;
+          const message = `Your truck for Job ${job.jobNumber} is ~${roundedEta} min away from ${destinationLabel}.`;
+
+          const alertPayload = {
+            jobId: job.id,
+            jobNumber: job.jobNumber,
+            phase: isHeadingToPickup ? 'PICKUP' : 'DELIVERY',
+            etaMinutes: roundedEta,
+            distanceMeters: Math.round(distanceKm * 1000),
+            message,
+            timestamp: new Date().toISOString(),
+          };
+
+          this.server.to(`job_${job.id}`).emit('arrivingSoon', alertPayload);
+          const customerUser = job.jobRequest.customer?.user;
+          if (customerUser?.id) {
+            this.server.to(`user_${customerUser.id}`).emit('arrivingSoon', alertPayload);
+          }
+          if (this.notificationsService && customerUser?.phone) {
+            await this.notificationsService.sendSms(
+              customerUser.phone,
+              `Vagrova: ${message} Please get ready.`,
+            );
+          }
+        }
+      }
+    }
   }
 
   emitJobOfferToUser(userId: string, offerPayload: Record<string, unknown>) {
