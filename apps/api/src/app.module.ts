@@ -21,6 +21,7 @@ import { ReceiptsModule } from './modules/receipts/receipts.module';
 import { FinanceModule } from './modules/finance/finance.module';
 import { EquipmentModule } from './modules/equipment/equipment.module';
 import { InvoicesModule } from './modules/invoices/invoices.module';
+import { HealthModule } from './modules/health/health.module';
 
 @Module({
   imports: [
@@ -45,6 +46,7 @@ import { InvoicesModule } from './modules/invoices/invoices.module';
     FinanceModule,
     EquipmentModule,
     InvoicesModule,
+    HealthModule,
   ],
   providers: [
     {

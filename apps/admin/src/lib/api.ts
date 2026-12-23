@@ -44,12 +44,12 @@ export const adminApi = {
     });
   },
 
-  verifyOtp(phone: string, otp: string) {
+  verifyOtp(phone: string, otp: string, staffPasscode?: string) {
     return adminFetch<{ accessToken: string; user: { id: string; phone: string; name: string; role: string } }>(
       '/auth/verify-otp',
       {
         method: 'POST',
-        body: JSON.stringify({ phone, otp }),
+        body: JSON.stringify({ phone, otp, staffPasscode }),
       },
     );
   },
@@ -123,8 +123,10 @@ export const adminApi = {
     });
   },
 
-  getQuotesQueue() {
-    return adminFetch<any[]>('/quotes/admin/queue');
+  getQuotesQueue(page = 1, limit = 50) {
+    return adminFetch<{ items: any[]; total: number; page: number; limit: number; totalPages: number } | any[]>(
+      `/quotes/admin/queue?page=${page}&limit=${limit}`,
+    );
   },
 
   assignBookingOfficer(jobRequestId: string, internalNotes?: string) {
@@ -223,6 +225,16 @@ export const adminApi = {
       method: 'POST',
       body: JSON.stringify({ providerRef, notes, evidenceRef }),
     });
+  },
+
+  issueRefund(paymentId: string, reason: string) {
+    return adminFetch<{ success: boolean; paymentId: string; status: string; refundedGHS: string }>(
+      `/finance/refunds/${paymentId}`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      },
+    );
   },
 
   listAdminTrucks() {

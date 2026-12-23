@@ -64,6 +64,6 @@ export class InvoicesController {
     const file = await this.invoicesService.getInvoicePdfFile(user, invoiceId);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="${file.invoiceNumber}.pdf"`);
-    return res.sendFile(file.fullPath);
+    return res.send(file.buffer);
   }
 }

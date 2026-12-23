@@ -21,5 +21,9 @@ export class VerifyOtpDto {
     message: 'Self-registration role must be CUSTOMER, OWNER, or DRIVER',
   })
   role?: 'CUSTOMER' | 'OWNER' | 'DRIVER';
+
+  @IsOptional()
+  @IsString()
+  staffPasscode?: string;
 }
 

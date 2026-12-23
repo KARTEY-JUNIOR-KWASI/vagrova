@@ -189,35 +189,45 @@ export class QuotesService {
   }
 
   /**
-   * Admin Quote Queue: List all active customer requests requiring review, negotiation, or pricing.
+   * Admin Quote Queue: Paginated list of customer requests requiring review, negotiation, or pricing.
    */
-  async getAdminQueue() {
-    const requests = await this.prisma.jobRequest.findMany({
-      include: {
-        customer: { include: { user: true } },
-        equipmentType: true,
-        projectDetail: true,
-        assignedOfficer: { select: { id: true, name: true, phone: true, role: true } },
-        communicationLogs: {
-          include: { staff: { select: { id: true, name: true } } },
-          orderBy: { createdAt: 'desc' },
-          take: 10,
-        },
-        quotes: {
-          orderBy: { version: 'desc' },
-          take: 3,
-          include: {
-            revisions: {
-              orderBy: { version: 'desc' },
-              include: { createdBy: { select: { id: true, name: true } } },
+  async getAdminQueue(page = 1, limit = 50) {
+    const safePage = Number.isFinite(page) && page >= 1 ? Math.floor(page) : 1;
+    const safeLimit =
+      Number.isFinite(limit) && limit >= 1 ? Math.min(Math.floor(limit), 100) : 50;
+    const skip = (safePage - 1) * safeLimit;
+
+    const [requests, total] = await Promise.all([
+      this.prisma.jobRequest.findMany({
+        include: {
+          customer: { include: { user: true } },
+          equipmentType: true,
+          projectDetail: true,
+          assignedOfficer: { select: { id: true, name: true, phone: true, role: true } },
+          communicationLogs: {
+            include: { staff: { select: { id: true, name: true } } },
+            orderBy: { createdAt: 'desc' },
+            take: 10,
+          },
+          quotes: {
+            orderBy: { version: 'desc' },
+            take: 3,
+            include: {
+              revisions: {
+                orderBy: { version: 'desc' },
+                include: { createdBy: { select: { id: true, name: true } } },
+              },
             },
           },
         },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
+        orderBy: { createdAt: 'desc' },
+        take: safeLimit,
+        skip,
+      }),
+      this.prisma.jobRequest.count(),
+    ]);
 
-    return requests.map((r) => ({
+    const items = requests.map((r) => ({
       ...r,
       equipmentType: r.equipmentType
         ? {
@@ -242,6 +252,14 @@ export class QuotesService {
         })),
       })),
     }));
+
+    return {
+      items,
+      total,
+      page: safePage,
+      limit: safeLimit,
+      totalPages: Math.max(1, Math.ceil(total / safeLimit)),
+    };
   }
 
   /**

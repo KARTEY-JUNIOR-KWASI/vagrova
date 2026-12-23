@@ -17,6 +17,21 @@
   - `CLOUDINARY_CLOUD_NAME` = *(optional — enables permanent cloud photo & document storage)*
   - `CLOUDINARY_API_KEY` = *(optional — Cloudinary API key)*
   - `CLOUDINARY_API_SECRET` = *(optional — Cloudinary API secret)*
+  - `ADMIN_STAFF_PASSCODE` = *(REQUIRED in production — strong 16+ char secondary passcode for staff/admin login)*
+  - `ERROR_WEBHOOK_URL` = *(optional — Slack/Discord/PagerDuty webhook for 5xx & SMS failure alerts)*
+
+### Database Migration Procedure (Safe / Non-Destructive)
+- Never run `prisma db push --force-reset` or `prisma migrate reset` against production.
+- First-time baseline on an existing Neon database:
+  1. `pnpm --filter @vagrova/api exec prisma migrate resolve --applied 0001_baseline`
+  2. `pnpm --filter @vagrova/api prisma:migrate` (`prisma migrate deploy` — applies `0002_otp_lockout_fields` and future migrations safely)
+
+### Health & Uptime Monitoring
+- **Health Endpoint:** `GET https://vagrova.onrender.com/api/v1/health` (verifies PostgreSQL connectivity via `SELECT 1`, returns uptime and memory RSS).
+- Configure Render Health Check Path to `/api/v1/health` and an external monitor (e.g., UptimeRobot / BetterStack) polling every 5 minutes.
+
+### Staging Environment
+- Provision a separate Neon database branch (`vagrova-staging`) and a separate Render Web Service (`vagrova-api-staging`) + Static Sites (`vagrova-app-staging`, `vagrova-admin-staging`) pointing to a `staging` Git branch before promoting changes to `main`.
 
 ---
 

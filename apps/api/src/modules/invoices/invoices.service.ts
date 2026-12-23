@@ -271,7 +271,19 @@ export class InvoicesService {
   async getInvoicePdfFile(user: User, invoiceId: string) {
     const invoice = await this.prisma.invoice.findUnique({
       where: { id: invoiceId },
-      include: { quote: { include: { jobRequest: { include: { customer: true } } } } },
+      include: {
+        quote: {
+          include: {
+            jobRequest: {
+              include: {
+                customer: { include: { user: true } },
+                equipmentType: true,
+                projectDetail: true,
+              },
+            },
+          },
+        },
+      },
     });
     if (!invoice) throw new NotFoundException('Invoice not found');
 
@@ -281,15 +293,49 @@ export class InvoicesService {
       throw new ForbiddenException('Not authorized to access this invoice');
     }
 
-    if (!invoice.pdfKey) throw new NotFoundException('PDF file not generated');
-    const fullPath = path.resolve(this.uploadDir, invoice.pdfKey);
-    if (!fullPath.startsWith(this.uploadDir) || !fs.existsSync(fullPath)) {
-      throw new NotFoundException('PDF file missing on storage');
+    if (invoice.pdfKey && !invoice.pdfKey.startsWith('http')) {
+      const fullPath = path.resolve(this.uploadDir, invoice.pdfKey);
+      if (fullPath.startsWith(this.uploadDir) && fs.existsSync(fullPath)) {
+        return {
+          invoiceNumber: invoice.invoiceNumber,
+          buffer: fs.readFileSync(fullPath),
+        };
+      }
     }
+
+    const req = invoice.quote.jobRequest;
+    const equipmentName = req.equipmentType?.name || req.vehicleType;
+    const locationSummary = req.projectDetail
+      ? req.projectDetail.projectLocation
+      : `${req.pickupAddress} -> ${req.deliveryAddress}`;
+
+    const issuedDate = invoice.createdAt.toISOString().slice(0, 10);
+    const expiresDate = invoice.expiresAt
+      ? invoice.expiresAt.toISOString().slice(0, 10)
+      : new Date(invoice.createdAt.getTime() + 72 * 60 * 60 * 1000)
+          .toISOString()
+          .slice(0, 10);
+
+    const buffer = await this.buildPdfBuffer({
+      invoiceNumber: invoice.invoiceNumber,
+      kind: invoice.kind,
+      customerName: req.customer.user.name,
+      customerPhone: req.customer.user.phone,
+      jobNumber: req.jobNumber,
+      equipmentName,
+      serviceDescription: req.description,
+      locationSummary,
+      subtotalGhs: (Number(invoice.subtotalMinor) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 }),
+      taxGhs: (Number(invoice.taxMinor) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 }),
+      totalGhs: (Number(invoice.totalMinor) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 }),
+      issuedDate,
+      expiresDate,
+      notes: invoice.notes,
+    });
 
     return {
       invoiceNumber: invoice.invoiceNumber,
-      fullPath,
+      buffer,
     };
   }
 }

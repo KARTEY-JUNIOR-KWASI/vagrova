@@ -10,6 +10,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [phone, setPhone] = useState('+233302000000');
   const [otp, setOtp] = useState('');
+  const [staffPasscode, setStaffPasscode] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -82,7 +83,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     setError('');
     setLoading(true);
     try {
-      const res = await adminApi.verifyOtp(phone.trim(), otp.trim());
+      const res = await adminApi.verifyOtp(phone.trim(), otp.trim(), staffPasscode.trim());
       const STAFF_ROLES = [
         'SUPER_ADMIN',
         'ADMIN',
@@ -295,6 +296,18 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                   onChange={(e) => setOtp(e.target.value)}
                   placeholder="Enter 6-digit OTP"
                   style={{ width: '100%', marginBottom: '12px', letterSpacing: '0.2em', fontWeight: 700 }}
+                />
+
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#4B6B70', textTransform: 'uppercase', marginBottom: '6px' }}>
+                  Staff Security Passcode
+                </label>
+                <input
+                  type="password"
+                  className="input"
+                  value={staffPasscode}
+                  onChange={(e) => setStaffPasscode(e.target.value)}
+                  placeholder="Enter staff passcode"
+                  style={{ width: '100%', marginBottom: '12px' }}
                 />
               </>
             )}

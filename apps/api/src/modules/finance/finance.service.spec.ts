@@ -120,4 +120,67 @@ describe('FinanceService — Commission, Payouts & Double-Entry Balance', () => 
     assert.equal(totalCredit, 685000n);
     assert.equal(totalDebit, totalCredit);
   });
+
+  it('issues customer refund with atomic status guard and balanced reversal ledger entries', async () => {
+    const ledgerEntries: any[] = [];
+    const auditLogs: any[] = [];
+    const mockPrisma: any = {
+      payment: {
+        findUnique: async () => ({
+          id: 'pay-1',
+          status: PaymentStatus.CONFIRMED,
+          amountMinorUnits: 250000n,
+          currency: 'GHS',
+          job: { jobNumber: 'VGJ-004900' },
+        }),
+      },
+      $transaction: async (cb: any) => {
+        const tx = {
+          payment: {
+            updateMany: async () => ({ count: 1 }),
+          },
+          ledgerEntry: {
+            create: async ({ data }: any) => {
+              ledgerEntries.push(data);
+            },
+          },
+        };
+        return cb(tx);
+      },
+    };
+
+    const service = new FinanceService(mockPrisma, {
+      log: async (entry: any) => {
+        auditLogs.push(entry);
+      },
+    } as any);
+
+    const result = await service.issueCustomerRefund('admin-1', 'pay-1', 'Customer cancelled before dispatch');
+    assert.equal(result.success, true);
+    assert.equal(result.status, PaymentStatus.REFUNDED);
+    assert.equal(result.refundedGHS, '2500.00');
+    assert.equal(ledgerEntries.length, 2);
+    assert.equal(auditLogs.length, 1);
+    assert.equal(auditLogs[0].action, 'CUSTOMER_PAYMENT_REFUNDED');
+  });
+
+  it('prevents duplicate refunds on already REFUNDED payments', async () => {
+    const mockPrisma: any = {
+      payment: {
+        findUnique: async () => ({
+          id: 'pay-1',
+          status: PaymentStatus.REFUNDED,
+          amountMinorUnits: 250000n,
+          currency: 'GHS',
+          job: { jobNumber: 'VGJ-004900' },
+        }),
+      },
+    };
+
+    const service = new FinanceService(mockPrisma, { log: async () => {} } as any);
+    await assert.rejects(
+      () => service.issueCustomerRefund('admin-1', 'pay-1', 'Duplicate attempt'),
+      BadRequestException,
+    );
+  });
 });

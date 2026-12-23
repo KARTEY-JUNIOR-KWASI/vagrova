@@ -101,8 +101,9 @@ export default function QuotationsPage() {
     const token = typeof window !== 'undefined' ? localStorage.getItem('vagrova_admin_token') : null;
     if (!token) return;
     adminApi
-      .getQuotesQueue()
-      .then((rows) => {
+      .getQuotesQueue(1, 50)
+      .then((res) => {
+        const rows = Array.isArray(res) ? res : res?.items;
         if (Array.isArray(rows)) {
           const incomingIds = new Set(rows.map((r: any) => r.id));
           if (seenIdsRef.current !== null) {

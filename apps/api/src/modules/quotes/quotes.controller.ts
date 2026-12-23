@@ -4,6 +4,7 @@ import {
   Get,
   Body,
   Param,
+  Query,
   UseGuards,
   HttpCode,
   HttpStatus,
@@ -47,8 +48,14 @@ export class QuotesController {
     UserRole.DISPATCHER,
     UserRole.AGENT,
   )
-  async getAdminQueue() {
-    return this.quotesService.getAdminQueue();
+  async getAdminQueue(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.quotesService.getAdminQueue(
+      page ? parseInt(page, 10) : 1,
+      limit ? parseInt(limit, 10) : 50,
+    );
   }
 
   @Post('admin/requests/:id/assign')

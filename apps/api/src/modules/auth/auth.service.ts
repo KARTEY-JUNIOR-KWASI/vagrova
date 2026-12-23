@@ -12,11 +12,23 @@ import { AuditService } from '@/modules/audit/audit.service';
 import { NotificationsService } from '@/modules/notifications/notifications.service';
 import { UserRole, UserStatus } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
+import * as crypto from 'crypto';
+
+const STAFF_ROLES: UserRole[] = [
+  UserRole.SUPER_ADMIN,
+  UserRole.ADMIN,
+  UserRole.FINANCE,
+  UserRole.OPERATIONS_MANAGER,
+  UserRole.DISPATCHER,
+  UserRole.FLEET_MANAGER,
+  UserRole.BOOKING_OFFICER,
+  UserRole.SALES_OFFICER,
+  UserRole.AGENT,
+];
 
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
-  private readonly otpFailures = new Map<string, { count: number; lockedUntil: number }>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -53,6 +65,16 @@ export class AuthService {
     // Find or create pending user
     let user = await this.prisma.user.findUnique({ where: { phone } });
 
+    if (user?.status === UserStatus.SUSPENDED) {
+      throw new ForbiddenException('This account is currently suspended. Contact Vagrova support.');
+    }
+
+    if (user?.otpLockedUntil && new Date() < user.otpLockedUntil) {
+      throw new ForbiddenException(
+        'Too many invalid verification attempts. Please wait 15 minutes before requesting a new code.',
+      );
+    }
+
     if (!user) {
       user = await this.prisma.user.create({
         data: {
@@ -67,7 +89,12 @@ export class AuthService {
     } else {
       await this.prisma.user.update({
         where: { id: user.id },
-        data: { otpSecret, otpExpiresAt },
+        data: {
+          otpSecret,
+          otpExpiresAt,
+          otpFailedAttempts: 0,
+          otpLockedUntil: null,
+        },
       });
     }
 
@@ -99,6 +126,7 @@ export class AuthService {
     otp: string,
     name?: string,
     requestedRole?: string,
+    staffPasscode?: string,
   ): Promise<{
     accessToken: string;
     isNewUser: boolean;
@@ -108,13 +136,6 @@ export class AuthService {
   }> {
     const phone = this.normalizePhone(rawPhone);
 
-    const failureState = this.otpFailures.get(phone);
-    if (failureState && failureState.lockedUntil > Date.now()) {
-      throw new ForbiddenException(
-        'Too many invalid verification attempts. Please wait 15 minutes before trying again.',
-      );
-    }
-
     const user = await this.prisma.user.findUnique({
       where: { phone },
       include: {
@@ -123,7 +144,21 @@ export class AuthService {
       },
     });
 
-    if (!user || !user.otpSecret || !user.otpExpiresAt) {
+    if (!user) {
+      throw new UnauthorizedException('No pending verification code found. Please request a new code.');
+    }
+
+    if (user.status === UserStatus.SUSPENDED) {
+      throw new ForbiddenException('This account is currently suspended. Contact Vagrova support.');
+    }
+
+    if (user.otpLockedUntil && new Date() < user.otpLockedUntil) {
+      throw new ForbiddenException(
+        'Too many invalid verification attempts. Please wait 15 minutes before trying again.',
+      );
+    }
+
+    if (!user.otpSecret || !user.otpExpiresAt) {
       throw new UnauthorizedException('No pending verification code found. Please request a new code.');
     }
 
@@ -133,12 +168,16 @@ export class AuthService {
 
     const isValid = await bcrypt.compare(otp, user.otpSecret);
     if (!isValid) {
-      const nextCount = (failureState?.count || 0) + 1;
+      const nextCount = (user.otpFailedAttempts || 0) + 1;
       if (nextCount >= 5) {
-        this.otpFailures.set(phone, { count: nextCount, lockedUntil: Date.now() + 15 * 60 * 1000 });
         await this.prisma.user.update({
           where: { id: user.id },
-          data: { otpSecret: null, otpExpiresAt: null },
+          data: {
+            otpFailedAttempts: nextCount,
+            otpLockedUntil: new Date(Date.now() + 15 * 60 * 1000),
+            otpSecret: null,
+            otpExpiresAt: null,
+          },
         });
         await this.auditService.log({
           actorId: user.id,
@@ -150,11 +189,12 @@ export class AuthService {
           'Too many invalid verification attempts. Your code has been invalidated for 15 minutes.',
         );
       }
-      this.otpFailures.set(phone, { count: nextCount, lockedUntil: 0 });
+      await this.prisma.user.update({
+        where: { id: user.id },
+        data: { otpFailedAttempts: nextCount },
+      });
       throw new UnauthorizedException('Invalid verification code.');
     }
-
-    this.otpFailures.delete(phone);
 
     const isReturningUser = Boolean(user.name && user.name !== 'New User');
 
@@ -183,10 +223,30 @@ export class AuthService {
       }
     }
 
-    // Automatically grant SUPER_ADMIN to the configured ADMIN_ALERT_PHONE owner number
-    const adminAlertPhone = process.env.ADMIN_ALERT_PHONE?.trim();
-    if (adminAlertPhone && phone === this.normalizePhone(adminAlertPhone)) {
-      targetRole = UserRole.SUPER_ADMIN;
+    // Secondary factor required for all staff/admin roles (never allow SMS OTP alone)
+    if (STAFF_ROLES.includes(targetRole)) {
+      const configuredPasscode =
+        process.env.ADMIN_STAFF_PASSCODE?.trim() ||
+        (process.env.NODE_ENV !== 'production' ? 'vagrova-dev-staff' : '');
+      if (!configuredPasscode) {
+        throw new ForbiddenException('Staff passcode is not configured on server.');
+      }
+      const provided = (staffPasscode || '').trim();
+      const expectedBuf = Buffer.from(configuredPasscode, 'utf8');
+      const actualBuf = Buffer.from(provided, 'utf8');
+      const passcodeValid =
+        expectedBuf.length === actualBuf.length && crypto.timingSafeEqual(expectedBuf, actualBuf);
+
+      if (!passcodeValid) {
+        await this.auditService.log({
+          actorId: user.id,
+          action: 'SECURITY_STAFF_PASSCODE_FAILED',
+          entityName: 'User',
+          entityId: user.id,
+          afterState: { role: targetRole },
+        });
+        throw new ForbiddenException('Valid secondary staff passcode is required for staff sign-in.');
+      }
     }
 
     const updatedUser = await this.prisma.user.update({
@@ -194,6 +254,8 @@ export class AuthService {
       data: {
         otpSecret: null,
         otpExpiresAt: null,
+        otpFailedAttempts: 0,
+        otpLockedUntil: null,
         name: name ? name : user.name,
         role: targetRole,
       },

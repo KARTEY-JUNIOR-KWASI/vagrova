@@ -6,6 +6,7 @@ import { AdminShell } from '@/components/AdminShell';
 import { adminApi } from '@/lib/api';
 
 interface PaymentRow {
+  id: string;
   ref: string;
   job: string;
   payer: string;
@@ -23,6 +24,10 @@ export default function PaymentsPage() {
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [refundingPayment, setRefundingPayment] = useState<PaymentRow | null>(null);
+  const [refundReason, setRefundReason] = useState('');
+  const [refundSaving, setRefundSaving] = useState(false);
+  const [refundError, setRefundError] = useState<string | null>(null);
 
   useEffect(() => {
     const token = typeof window !== 'undefined' ? localStorage.getItem('vagrova_admin_token') : null;
@@ -33,6 +38,7 @@ export default function PaymentsPage() {
         if (!Array.isArray(rows)) return;
         setPayments(
           rows.map((p: any) => ({
+            id: p.id,
             ref: p.providerRef || p.id.slice(0, 10).toUpperCase(),
             job: p.job?.jobRequest?.jobNumber || '—',
             payer: p.job?.jobRequest?.customer?.user?.name || 'Customer',
@@ -71,6 +77,29 @@ export default function PaymentsPage() {
       setConfirmError(err instanceof Error ? err.message : 'Manual confirmation failed');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleIssueRefund = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!refundingPayment) return;
+    if (!refundReason.trim()) {
+      setRefundError('Please enter a refund reason for the audit ledger.');
+      return;
+    }
+    setRefundSaving(true);
+    setRefundError(null);
+    try {
+      await adminApi.issueRefund(refundingPayment.id, refundReason.trim());
+      setPayments(
+        payments.map((p) => (p.id === refundingPayment.id ? { ...p, status: 'REFUNDED' } : p)),
+      );
+      setRefundingPayment(null);
+      setRefundReason('');
+    } catch (err) {
+      setRefundError(err instanceof Error ? err.message : 'Refund failed');
+    } finally {
+      setRefundSaving(false);
     }
   };
 
@@ -144,6 +173,28 @@ export default function PaymentsPage() {
                           }}
                         >
                           Confirm Proof
+                        </button>
+                      ) : p.status === 'CONFIRMED' ? (
+                        <button
+                          type="button"
+                          style={{
+                            height: '28px',
+                            fontSize: '11px',
+                            padding: '0 10px',
+                            borderRadius: '6px',
+                            border: '1px solid #E5B8B0',
+                            backgroundColor: '#FFF5F3',
+                            color: '#B3391B',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                          onClick={() => {
+                            setRefundingPayment(p);
+                            setRefundReason('');
+                            setRefundError(null);
+                          }}
+                        >
+                          Issue Refund
                         </button>
                       ) : (
                         <span style={{ fontSize: '12px', color: '#BCB8B1' }}>—</span>
@@ -224,6 +275,73 @@ export default function PaymentsPage() {
                 </button>
                 <button type="submit" disabled={saving} className="btn-primary" style={{ padding: '8px 14px' }}>
                   {saving ? 'Confirming...' : 'Confirm & Post Ledger'}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
+        {refundingPayment && (
+          <div
+            style={{
+              position: 'fixed',
+              inset: 0,
+              backgroundColor: 'rgba(13, 109, 120, 0.5)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              zIndex: 100,
+            }}
+          >
+            <form
+              onSubmit={handleIssueRefund}
+              style={{
+                width: '100%',
+                maxWidth: '420px',
+                backgroundColor: '#FFFFFF',
+                borderRadius: '10px',
+                padding: '22px',
+                border: '1px solid #CFE0E3',
+              }}
+            >
+              <h2 style={{ fontFamily: '"Archivo", sans-serif', fontSize: '18px', fontWeight: 700, color: '#B3391B', marginBottom: '6px' }}>
+                Issue Customer Refund ({refundingPayment.ref})
+              </h2>
+              <p style={{ fontSize: '12.5px', color: '#4B6B70', marginBottom: '14px' }}>
+                Refund <strong>GHS {refundingPayment.amountGHS}</strong> for Job <strong>{refundingPayment.job}</strong>. This posts a double-entry reversal to the ledger and cannot be undone.
+              </p>
+
+              <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#4B6B70', textTransform: 'uppercase', marginBottom: '4px' }}>
+                Refund Reason (Audit Trail) *
+              </label>
+              <input
+                className="input"
+                value={refundReason}
+                onChange={(e) => setRefundReason(e.target.value)}
+                placeholder="e.g. Truck breakdown before mobilisation, customer requested refund"
+                style={{ width: '100%', marginBottom: '12px' }}
+              />
+
+              {refundError && (
+                <div style={{ backgroundColor: '#FADBD8', color: '#C0392B', fontSize: '12px', fontWeight: 600, padding: '8px 10px', borderRadius: '4px', marginBottom: '12px' }}>
+                  {refundError}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  onClick={() => setRefundingPayment(null)}
+                  style={{ padding: '8px 14px', borderRadius: '6px', border: '1px solid #CFE0E3', backgroundColor: '#FFFFFF', color: '#0D6D78', fontWeight: 600, cursor: 'pointer' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={refundSaving}
+                  style={{ padding: '8px 14px', borderRadius: '6px', border: 'none', backgroundColor: '#B3391B', color: '#FFFFFF', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  {refundSaving ? 'Processing...' : 'Confirm Refund'}
                 </button>
               </div>
             </form>

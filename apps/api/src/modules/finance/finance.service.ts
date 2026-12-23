@@ -289,10 +289,13 @@ export class FinanceService {
     }
 
     await this.prisma.$transaction(async (tx) => {
-      await tx.payment.update({
-        where: { id: paymentId },
+      const updated = await tx.payment.updateMany({
+        where: { id: paymentId, status: PaymentStatus.CONFIRMED },
         data: { status: PaymentStatus.REFUNDED },
       });
+      if (updated.count !== 1) {
+        throw new ConflictException('Payment has already been refunded or modified.');
+      }
 
       await tx.ledgerEntry.create({
         data: {

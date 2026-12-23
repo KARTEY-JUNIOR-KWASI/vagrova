@@ -33,7 +33,7 @@ export class AuthController {
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   async verifyOtp(@Body() dto: VerifyOtpDto) {
-    return this.authService.verifyOtp(dto.phone, dto.otp, dto.name, dto.role);
+    return this.authService.verifyOtp(dto.phone, dto.otp, dto.name, dto.role, dto.staffPasscode);
   }
 
   @Get('me')

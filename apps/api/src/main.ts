@@ -1,6 +1,7 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { AppModule } from './app.module';
+import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 
 async function bootstrap() {
   // Ensure Prisma BigInt minor-unit fields serialize safely to JSON strings
@@ -13,6 +14,9 @@ async function bootstrap() {
 
   // Global API routing prefix
   app.setGlobalPrefix('api/v1');
+
+  // Global exception filter with structured 5xx logging & optional webhook alerting
+  app.useGlobalFilters(new AllExceptionsFilter());
 
   // Strict server-side validation & payload sanitization
   app.useGlobalPipes(

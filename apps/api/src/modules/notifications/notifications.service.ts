@@ -98,18 +98,38 @@ export class NotificationsService {
 
         const body = await res.json().catch(() => ({}));
         if (!res.ok) {
-          this.logger.error(`[SMSONLINE] HTTP ${res.status} sending to ${destination}: ${JSON.stringify(body)}`);
+          const msg = `[SMSONLINE] HTTP ${res.status} sending to ${destination}: ${JSON.stringify(body)}`;
+          this.logger.error(msg);
+          this.reportDeliveryFailure(msg);
           return;
         }
         this.logger.log(`[SMSONLINE] Dispatched SMS to ${destination} (sender=${sender})`);
         return;
       } catch (err) {
-        this.logger.error(`[SMSONLINE] Network error sending to ${destination}: ${err instanceof Error ? err.message : String(err)}`);
+        const msg = `[SMSONLINE] Network error sending to ${destination}: ${err instanceof Error ? err.message : String(err)}`;
+        this.logger.error(msg);
+        this.reportDeliveryFailure(msg);
         return;
       }
     }
 
     this.logger.log(`[SMS-MOCK] To ${phone}: "${message}"`);
+  }
+
+  private reportDeliveryFailure(detail: string) {
+    const webhookUrl = process.env.ERROR_WEBHOOK_URL;
+    if (!webhookUrl) return;
+    fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        service: 'vagrova-notifications',
+        environment: process.env.NODE_ENV || 'development',
+        severity: 'HIGH',
+        message: detail,
+        timestamp: new Date().toISOString(),
+      }),
+    }).catch(() => undefined);
   }
 
   private async sendWhatsApp(phone: string, message: string) {
