@@ -47,9 +47,10 @@
 ---
 
 ## 3. Laptop-Only Admin Console (`vagrova-admin`)
-- **Service Type:** Render Static Site
+- **Service Type:** Render Web Service (Node)
 - **Build Command:** `pnpm install && pnpm --filter @vagrova/ui build && pnpm --filter @vagrova/admin build`
-- **Publish Directory:** `apps/admin/out`
+- **Start Command:** `pnpm --filter @vagrova/admin start`
 - **Environment Variables:**
   - `NEXT_PUBLIC_API_URL` = `https://vagrova.onrender.com/api/v1`
+  - *(Optional: set `STATIC_EXPORT=true` only if deploying as a Render Static Site publishing `apps/admin/out`)*
 - Access this private URL only from your laptop/desktop (`>= 1024px` enforced by `AdminShell`).

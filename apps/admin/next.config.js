@@ -1,7 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  output: 'export',
-  trailingSlash: true,
+  ...(process.env.STATIC_EXPORT === 'true'
+    ? { output: 'export', trailingSlash: true }
+    : {}),
   images: {
     unoptimized: true,
   },

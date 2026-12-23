@@ -82,10 +82,10 @@
 - **Affected Feature / File:** `apps/api/src/modules/auth/auth.service.ts`, `verify-otp.dto.ts`, `auth.controller.ts`, `apps/admin/src/components/AdminShell.tsx`, `apps/admin/src/lib/api.ts`.
 - **Remediation:** Removed automatic `ADMIN_ALERT_PHONE` → `SUPER_ADMIN` promotion in `verifyOtp`; added timing-safe secondary `staffPasscode` verification (`ADMIN_STAFF_PASSCODE`) for all `STAFF_ROLES`, plus `SECURITY_STAFF_PASSCODE_FAILED` audit logging and Admin UI passcode input.
 
-### `F-04` — Admin Static Export Configuration Mismatch — **[REMEDIATED]**
+### `F-04` — Admin Deployment Configuration Mismatch — **[REMEDIATED]**
 - **Severity:** **HIGH** | **Blocks Production Launch:** **RESOLVED** | **Complexity:** **S**
-- **Affected Feature / File:** `apps/admin/next.config.js`.
-- **Remediation:** Added `output: 'export'` and `trailingSlash: true` to `apps/admin/next.config.js`; verified `pnpm --filter @vagrova/admin build` outputs 13 static pages cleanly to `apps/admin/out`.
+- **Affected Feature / File:** `apps/admin/next.config.js`, `DEPLOYMENT.md`.
+- **Remediation:** Aligned `apps/admin/next.config.js` and `DEPLOYMENT.md` with the live `vagrova-admin` Render Web Service (`next build` + `pnpm --filter @vagrova/admin start`), while gating `output: 'export'` behind `STATIC_EXPORT=true` if static hosting is used later.
 
 ### `F-05` — No Versioned Prisma Migrations — **[REMEDIATED — REQUIRES BASELINE APPLY ON NEON]**
 - **Severity:** **HIGH** | **Blocks Production Launch:** **NO** | **Complexity:** **S**
