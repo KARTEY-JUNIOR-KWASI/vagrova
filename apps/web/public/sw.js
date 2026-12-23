@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vagrova-shell-v1';
+const CACHE_NAME = 'vagrova-shell-v2-xmas';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
