@@ -112,7 +112,7 @@ export default function YangoHomeScreen({
             left: 0,
             right: 0,
             zIndex: 500,
-            padding: 'max(14px, env(safe-area-inset-top)) 16px 0',
+            padding: 'calc(env(safe-area-inset-top, 0px) + 14px) 16px 0',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',

@@ -15,11 +15,11 @@ export const metadata: Metadata = {
   },
   icons: {
     icon: [
-      { url: '/icons/icon-192.png?v=xmas2026-2', sizes: '192x192', type: 'image/png' },
-      { url: '/icons/icon-512.png?v=xmas2026-2', sizes: '512x512', type: 'image/png' },
+      { url: '/icons/icon-192-xmas.png', sizes: '192x192', type: 'image/png' },
+      { url: '/icons/icon-512-xmas.png', sizes: '512x512', type: 'image/png' },
     ],
     apple: [
-      { url: '/icons/apple-touch-icon.png?v=xmas2026-2', sizes: '180x180', type: 'image/png' },
+      { url: '/icons/apple-touch-icon-xmas.png', sizes: '180x180', type: 'image/png' },
     ],
   },
 };
@@ -29,7 +29,6 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   userScalable: false,
-  viewportFit: 'cover',
   themeColor: '#0D6D78',
 };
 
