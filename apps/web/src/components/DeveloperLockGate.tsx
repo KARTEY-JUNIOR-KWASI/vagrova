@@ -5,7 +5,7 @@ import { Lock, Wrench } from 'lucide-react';
 import { colors } from '@vagrova/ui';
 
 // Toggle to `false` when ready to reopen the app to clients & public
-const DEV_LOCK_ENABLED = true;
+const DEV_LOCK_ENABLED = false;
 
 export default function DeveloperLockGate({ children }: { children: React.ReactNode }) {
   const [unlocked, setUnlocked] = useState(!DEV_LOCK_ENABLED);

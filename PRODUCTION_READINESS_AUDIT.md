@@ -112,10 +112,10 @@
 - **Affected Feature / File:** `apps/web/src/app` and `apps/admin/src/app` (`robots.*`, `sitemap.*`, `error.*`).
 - **Status:** Deferred to post-launch / SEO polish phase.
 
-### `F-10` — Developer Lock Gate Still Active — **[INTENTIONALLY ACTIVE UNTIL LIVE E2E]**
-- **Severity:** **HIGH** (Launch Toggle) | **Blocks Public Launch:** **YES** | **Complexity:** **S**
-- **Affected Feature / File:** `apps/web/src/components/DeveloperLockGate.tsx` (`DEV_LOCK_ENABLED = true`).
-- **Status:** Kept enabled per audit rules until manual Render env/migration steps and live staging E2E verification are completed.
+### `F-10` — Developer Lock Gate — **[DISABLED FOR TESTING / LAUNCH]**
+- **Severity:** **HIGH** (Launch Toggle) | **Blocks Public Launch:** **RESOLVED** | **Complexity:** **S**
+- **Affected Feature / File:** `apps/web/src/components/DeveloperLockGate.tsx` (`DEV_LOCK_ENABLED = false`).
+- **Status:** Disabled per owner instruction to enable end-to-end testing flow.
 
 ---
 
