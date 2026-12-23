@@ -140,12 +140,20 @@ const PHASE_ORDER: TripPhase[] = [
   'delivered',
 ];
 
+const DOC_TYPE_MAP: Record<string, string> = {
+  ghana_card: 'NATIONAL_ID',
+  drivers_license: 'DRIVERS_LICENCE',
+  dvla_roadworthy: 'ROADWORTHY_CERTIFICATE',
+  insurance: 'INSURANCE',
+  truck_photo: 'VEHICLE_REGISTRATION',
+};
+
 const INITIAL_DOCS: UploadedDoc[] = [
-  { id: 'ghana_card', label: 'Ghana Card (National ID)', requiredFor: 'All providers', fileName: 'ghana-card-yaw.jpg', status: 'VERIFIED', expiry: '2029-08-14' },
-  { id: 'drivers_license', label: "Driver's License (Class C / Heavy)", requiredFor: 'Drivers', fileName: 'license-class-c.jpg', status: 'VERIFIED', expiry: '2027-04-02' },
-  { id: 'dvla_roadworthy', label: 'DVLA Roadworthiness Certificate', requiredFor: 'Truck Owners', fileName: 'dvla-roadworthy.pdf', status: 'VERIFIED', expiry: '2026-12-30' },
-  { id: 'insurance', label: 'Commercial Motor Insurance', requiredFor: 'Truck Owners', fileName: 'enterprise-motor-2026.pdf', status: 'VERIFIED', expiry: '2027-01-15' },
-  { id: 'truck_photo', label: 'Clear Truck Photo (Plate Visible)', requiredFor: 'Truck Owners', fileName: 'man-tgs-front.jpg', status: 'VERIFIED', expiry: '—' },
+  { id: 'ghana_card', label: 'Ghana Card (National ID)', requiredFor: 'All providers', fileName: null, status: 'PENDING', expiry: '—' },
+  { id: 'drivers_license', label: "Driver's License (Class C / Heavy)", requiredFor: 'Drivers', fileName: null, status: 'PENDING', expiry: '—' },
+  { id: 'dvla_roadworthy', label: 'DVLA Roadworthiness Certificate', requiredFor: 'Truck Owners', fileName: null, status: 'PENDING', expiry: '—' },
+  { id: 'insurance', label: 'Commercial Motor Insurance', requiredFor: 'Truck Owners', fileName: null, status: 'PENDING', expiry: '—' },
+  { id: 'truck_photo', label: 'Clear Truck Photo (Plate Visible)', requiredFor: 'Truck Owners', fileName: null, status: 'PENDING', expiry: '—' },
 ];
 
 const SIGNUP_STEPS: Screen[] = [
@@ -262,20 +270,21 @@ export default function DriverAppPage() {
       if (typeof navigator !== 'undefined' && navigator.geolocation) {
         navigator.geolocation.getCurrentPosition(
           (pos) => {
+            const speedKmh =
+              typeof pos.coords.speed === 'number' && pos.coords.speed > 0
+                ? Math.round(pos.coords.speed * 3.6)
+                : undefined;
             socket.emit('driverPingLocation', {
               jobId: activeJobId,
               latitude: pos.coords.latitude,
               longitude: pos.coords.longitude,
+              ...(speedKmh !== undefined ? { speed: speedKmh } : {}),
             });
           },
           () => {
-            // Fallback Accra-Tema corridor ping if browser location blocked
-            socket.emit('driverPingLocation', {
-              jobId: activeJobId,
-              latitude: 5.6335,
-              longitude: -0.132,
-            });
+            // Do not emit fake fallback coordinates — wait for next real GPS fix
           },
+          { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 },
         );
       }
     }, 5000);
@@ -417,14 +426,38 @@ export default function DriverAppPage() {
     }
   };
 
-  const handleSimulateDocUpload = (docId: string) => {
-    setDocs((prev) =>
-      prev.map((d) =>
-        d.id === docId
-          ? { ...d, fileName: `${docId}-upload.jpg`, status: 'UPLOADED' }
-          : d
-      )
-    );
+  const handleDocFileUpload = async (docId: string, file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      alert('File exceeds the 10 MB upload limit.');
+      return;
+    }
+    if (!authToken) {
+      alert('Please sign in first to upload verification documents.');
+      return;
+    }
+    setApiBusy(true);
+    try {
+      const uploaded = await vagrovaApi.uploadFile(authToken, file, 'documents');
+      const docType = DOC_TYPE_MAP[docId] || 'NATIONAL_ID';
+      await vagrovaApi.submitDocument(authToken, {
+        type: docType,
+        fileKey: uploaded.fileKey,
+        truckId:
+          ['dvla_roadworthy', 'insurance', 'truck_photo'].includes(docId) && truckId
+            ? truckId
+            : undefined,
+      });
+      setDocs((prev) =>
+        prev.map((d) =>
+          d.id === docId ? { ...d, fileName: file.name, status: 'UPLOADED' } : d,
+        ),
+      );
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Document upload failed. Please try again.');
+    } finally {
+      setApiBusy(false);
+    }
   };
 
   const firstName = fullName.trim().split(' ')[0] || 'Partner';
@@ -784,15 +817,20 @@ export default function DriverAppPage() {
                 <button
                   disabled={apiBusy}
                   onClick={async () => {
+                    const normalized = phone.replace(/\s+/g, '');
+                    if (!normalized) {
+                      setOtpError('Please enter your Ghana mobile number.');
+                      return;
+                    }
                     setApiBusy(true);
+                    setOtpError('');
                     try {
-                      const normalized = phone.replace(/\s+/g, '');
                       await vagrovaApi.requestOtp(normalized.startsWith('+') ? normalized : `+233${normalized.replace(/^0/, '')}`);
-                    } catch {
-                      // Demo fallback when API is offline
+                      setScreen('signup_otp');
+                    } catch (err) {
+                      alert(err instanceof Error ? err.message : 'Could not send verification code. Please check your number and try again.');
                     } finally {
                       setApiBusy(false);
-                      setScreen('signup_otp');
                     }
                   }}
                   style={{
@@ -825,8 +863,7 @@ export default function DriverAppPage() {
                   Verify SMS code
                 </h1>
                 <p style={{ fontSize: 14, color: colors.gravelGrey, margin: '0 0 22px' }}>
-                  Enter the 6-digit code sent to <strong>{phone}</strong>. Demo code:{' '}
-                  <strong style={{ color: colors.asphalt }}>123456</strong>
+                  Enter the 6-digit SMS code sent to <strong>{phone}</strong>.
                 </p>
 
                 <div
@@ -846,7 +883,7 @@ export default function DriverAppPage() {
                       setOtp(e.target.value);
                       setOtpError('');
                     }}
-                    placeholder="123456"
+                    placeholder="••••••"
                     style={{
                       width: '100%',
                       height: 54,
@@ -872,7 +909,7 @@ export default function DriverAppPage() {
                   disabled={apiBusy}
                   onClick={async () => {
                     if (otp.trim().length !== 6) {
-                      setOtpError('Enter 6 digits (try 123456 for demo)');
+                      setOtpError('Please enter the 6-digit verification code sent via SMS.');
                       return;
                     }
                     setApiBusy(true);
@@ -1155,8 +1192,9 @@ export default function DriverAppPage() {
                           nextOfKinName: kinName || nextOfKin,
                           nextOfKinPhone: kinPhone || '0205548810',
                         });
-                      } catch {
-                        // Proceed gracefully if API offline
+                      } catch (err) {
+                        alert(err instanceof Error ? err.message : 'Failed to save driver profile. Please try again.');
+                        return;
                       } finally {
                         setApiBusy(false);
                       }
@@ -1300,8 +1338,9 @@ export default function DriverAppPage() {
                           capacityTonnes: Number(payloadTons) || 30,
                         });
                         setTruckId(truck.id);
-                      } catch {
-                        // Proceed gracefully if API offline
+                      } catch (err) {
+                        alert(err instanceof Error ? err.message : 'Failed to save driver profile. Please try again.');
+                        return;
                       } finally {
                         setApiBusy(false);
                       }
@@ -1364,8 +1403,7 @@ export default function DriverAppPage() {
                           {doc.fileName ?? 'No file attached'} · Exp {doc.expiry}
                         </div>
                       </div>
-                      <button
-                        onClick={() => handleSimulateDocUpload(doc.id)}
+                      <label
                         style={{
                           padding: '7px 12px',
                           borderRadius: 10,
@@ -1374,7 +1412,7 @@ export default function DriverAppPage() {
                           fontSize: 12,
                           fontWeight: 600,
                           color: colors.asphalt,
-                          cursor: 'pointer',
+                          cursor: apiBusy ? 'wait' : 'pointer',
                           display: 'flex',
                           alignItems: 'center',
                           gap: 5,
@@ -1382,7 +1420,17 @@ export default function DriverAppPage() {
                       >
                         <Upload size={13} />
                         {doc.fileName ? 'Replace' : 'Upload'}
-                      </button>
+                        <input
+                          type="file"
+                          accept="image/*,application/pdf"
+                          style={{ display: 'none' }}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            handleDocFileUpload(doc.id, f);
+                          }}
+                        />
+                      </label>
                     </div>
                   ))}
                 </div>
