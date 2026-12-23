@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ForbiddenException, Logger, Optional } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, ForbiddenException, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { AuditService } from '@/modules/audit/audit.service';
 import { StorageService } from '@/modules/storage/storage.service';
@@ -154,6 +154,11 @@ export class InvoicesService {
     });
 
     if (!quote) throw new NotFoundException('Quotation not found');
+    if (quote.totalMinorUnits <= 0n) {
+      throw new BadRequestException(
+        'Cannot issue a Pro Forma Invoice for GHS 0.00. Please click "Send Official Quotation" (or "Save Revision") with a valid price first.',
+      );
+    }
 
     const existingCount = await this.prisma.invoice.count({
       where: { quoteId: quote.id, kind: InvoiceKind.PRO_FORMA },

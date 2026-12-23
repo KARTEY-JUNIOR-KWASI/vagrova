@@ -589,6 +589,13 @@ export default function QuotationsPage() {
                           alert('Connect Live API to generate PDF Pro Forma Invoice.');
                           return;
                         }
+                        const currentQuoteTotalMinor = Number(selected.quotes[0]?.totalMinorUnits || 0);
+                        if (currentQuoteTotalMinor <= 0) {
+                          alert(
+                            'This quotation is currently GHS 0.00. Please click "Send Official Quotation" (or "Save Revision") first to save your entered amount before generating the PDF Pro Forma.',
+                          );
+                          return;
+                        }
                         try {
                           const inv = await adminApi.generateProFormaInvoice(selected.quotes[0].id, negotiationNotes || undefined);
                           setGeneratedInvoice({ invoiceNumber: inv.invoiceNumber, pdfUrl: inv.pdfUrl });
